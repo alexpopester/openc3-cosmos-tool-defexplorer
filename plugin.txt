@@ -1,0 +1,6 @@
+# Definition Explorer: read-only browser for every command and telemetry definition.
+TOOL defexplorer "Definition Explorer"
+  INLINE_URL main.js
+  ICON mdi-book-search
+  # Optional: group it in the nav with other tools, e.g.
+  # CATEGORY "Utilities"
