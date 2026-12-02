@@ -1,0 +1,137 @@
+/*
+ * Everything heavy that isn't UI: the search engine and the IndexedDB cache.
+ * Runs inside workers/indexer.js (normally) or on the main thread (fallback,
+ * unit tests). Definitions cross the worker boundary in slices so no single
+ * structured clone of a 100k-item target ever blocks the UI thread.
+ *
+ * Load from API:   ingest(name, kind, packets)...  then commit(name, stamp, meta)
+ * Load from cache: restore(name, stamp)  then pull(name, kind, start, maxItems)...  then release(name)
+ */
+import { SearchEngine, buildDocs } from './search.js'
+import { DefinitionCache } from './cache.js'
+
+export const SLICE_ITEMS = 2500
+
+export class IndexBackend {
+  constructor({ indexedDB } = {}) {
+    this.engine = new SearchEngine()
+    this.indexedDB = indexedDB
+    this.cache = null
+    this.pending = new Map() // name -> { cmd: [], tlm: [] } being ingested
+    this.restored = new Map() // name -> cached defs waiting to be pulled
+  }
+
+  async configure({ scope, user, useIndexedDB = true }) {
+    // useIndexedDB=false when the page itself has no IndexedDB (locked-down browser)
+    const idb = useIndexedDB ? this.indexedDB : null
+    this.cache = new DefinitionCache({ scope, user, indexedDB: idb })
+    await this.cache.open()
+    return { cacheMode: this.cache.mode }
+  }
+
+  async purgeOtherUsers() {
+    await this.cache.purgeOtherUsers()
+    return true
+  }
+
+  async clearCache() {
+    await this.cache.clear()
+    this.engine.clear()
+    this.pending.clear()
+    this.restored.clear()
+    return true
+  }
+
+  /** Cached target with a matching stamp -> load its index, keep defs for pull(). */
+  async restore(name, stamp) {
+    const rec = stamp ? await this.cache.get(name, stamp) : null
+    if (!rec || !rec.defs || !rec.indexJson) return { hit: false }
+    this.engine.load(name, rec.indexJson)
+    this.restored.set(name, rec.defs)
+    const d = rec.defs
+    return {
+      hit: true,
+      ignoredParameters: d.ignoredParameters || [],
+      counts: { cmd: d.cmd.length, tlm: d.tlm.length },
+    }
+  }
+
+  /** Next slice of packets (bounded by item count). next === -1 when done. */
+  pull(name, kind, start = 0, maxItems = SLICE_ITEMS) {
+    const defs = this.restored.get(name)
+    if (!defs) throw new Error(`No restored definitions for ${name}`)
+    return slice(defs[kind], start, maxItems)
+  }
+
+  release(name) {
+    this.restored.delete(name)
+    return true
+  }
+
+  ingest(name, kind, packets) {
+    let p = this.pending.get(name)
+    if (!p) this.pending.set(name, (p = { cmd: [], tlm: [] }))
+    for (const pkt of packets) p[kind].push(pkt)
+    return true
+  }
+
+  /** Build the index for an ingested target and write it to the cache. */
+  async commit(name, stamp, { ignoredParameters = [] } = {}) {
+    const p = this.pending.get(name) || { cmd: [], tlm: [] }
+    this.pending.delete(name)
+    const defs = { name, stamp, ignoredParameters, cmd: p.cmd, tlm: p.tlm }
+    const indexJson = this.engine.build(name, buildDocs(defs))
+    if (stamp && this.cache) await this.cache.put(name, stamp, defs, indexJson)
+    return { ok: true, documents: this.engine.indexes.get(name).documentCount }
+  }
+
+  remove(name) {
+    this.engine.remove(name)
+    this.pending.delete(name)
+    this.restored.delete(name)
+    return true
+  }
+
+  clear() {
+    this.engine.clear()
+    return true
+  }
+
+  search(query, filters, limit) {
+    return this.engine.search(query, filters, limit)
+  }
+
+  count() {
+    return this.engine.documentCount
+  }
+}
+
+/** Packets[start..] up to maxItems items (always at least one packet). */
+export function slice(packets, start, maxItems) {
+  const out = []
+  let items = 0
+  let i = start
+  while (i < packets.length) {
+    const n = (packets[i].items ? packets[i].items.length : 0) + 1
+    if (out.length && items + n > maxItems) break
+    out.push(packets[i])
+    items += n
+    i++
+  }
+  return { packets: out, next: i < packets.length ? i : -1 }
+}
+
+export const BACKEND_OPS = [
+  'configure',
+  'purgeOtherUsers',
+  'clearCache',
+  'restore',
+  'pull',
+  'release',
+  'ingest',
+  'commit',
+  'remove',
+  'clear',
+  'search',
+  'count',
+]

@@ -1,0 +1,43 @@
+{
+  "name": "defexplorer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "vite build --watch --mode dev-server",
+    "build": "vite build",
+    "dev": "vite --config vite.standalone.config.js",
+    "build:standalone": "vite build --config vite.standalone.config.js",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "stress": "node tests/stress/generate_stress_target.js"
+  },
+  "dependencies": {
+    "@openc3/js-common": "7.6.0",
+    "@openc3/vue-common": "7.6.0",
+    "minisearch": "^7.2.0",
+    "single-spa-vue": "^3.0.1"
+  },
+  "devDependencies": {
+    "@mdi/font": "^7.4.47",
+    "@playwright/test": "^1.57.0",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "@vue/eslint-config-prettier": "^10.2.0",
+    "@vue/test-utils": "^2.4.6",
+    "eslint": "^10.15.0",
+    "eslint-plugin-vue": "^10.12.1",
+    "fake-indexeddb": "^6.2.5",
+    "globals": "^17.14.0",
+    "jsdom": "^27.0.0",
+    "prettier": "^3.10.1",
+    "sass": "^1.108.2",
+    "vite": "^7.3.8",
+    "vitest": "^4.0.0",
+    "vue": "3.5.46",
+    "vue-eslint-parser": "^10.4.2",
+    "vue-router": "4.6.5",
+    "vuetify": "3.13.8"
+  }
+}
