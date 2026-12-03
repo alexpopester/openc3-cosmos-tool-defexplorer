@@ -1,5 +1,4 @@
 node_modules/
-/tools/
 dist-standalone/
 test-results/
 playwright-report/
