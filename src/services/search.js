@@ -81,8 +81,12 @@ export function itemFlags(item, packet) {
 /** Search documents for one normalized target. */
 export function buildDocs(target) {
   const docs = []
+  const seen = new Set()
   // Errors name the definition; only the message survives leaving the worker
   const add = (id, make) => {
+    // A repeated name is listed in the tree; search keeps the first
+    if (seen.has(id)) return
+    seen.add(id)
     try {
       docs.push({ id, ...make() })
     } catch (e) {

@@ -505,7 +505,7 @@ test('a failed target shows why, with details to copy and a retry', async ({
   await expect(lost).toContainText('connection was lost')
   await expect(lost).toContainText('get_all_tlm')
   const bad = page.locator('[data-test=problem-INST]')
-  await expect(bad).toContainText('Where: tlm INST ')
+  await expect(bad).toContainText('Where: tlm INST BROKEN')
   await page.screenshot({ path: 'test-results/problems.png' })
   await lost.locator('[data-test=problem-copy]').click()
   expect(await clipboard(page)).toContain('Target: INST2')

@@ -28,21 +28,21 @@ Harness URL options:
 | `?stress=1` | adds the 500-packet / 100,000-item `STRESS` target |
 | `?denied=INST2,EXAMPLE` | simulates Enterprise role denial for those targets |
 | `?fail=INST2` | that target's telemetry request gets no response |
-| `?bad=INST` | adds a malformed telemetry item to that target |
+| `?bad=INST` | adds a telemetry packet that can't be read |
 | `?latency=200` | simulated API latency in ms (default 40) |
 
 The harness runs the **unchanged** `src/` code. `vite.standalone.config.js` only swaps the `@openc3/*` imports for small shims in `dev/shims/`: a mock `OpenC3Api` serving `tests/fixtures/demo.js`, a `TopBar` and `prependBasePath`. `window.__defexplorerMock` exposes the mock in the browser console (`calls`, `bumpTarget()`, `addTarget()`).
 
 ## Install into COSMOS
 
-**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.1.4.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
+**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.1.5.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
 
 ### Build the gem yourself
 
 In the project folder, run this with the path to your COSMOS `openc3.sh`:
 
 ```sh
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.4
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.5
 ```
 
 You don't need Node. COSMOS's container doesn't have it, so this packages the built copy kept in `tools/`.
@@ -51,7 +51,7 @@ You don't need Node. COSMOS's container doesn't have it, so this packages the bu
 
 ```sh
 pnpm install
-rake build VERSION=0.1.4      # builds tools/ and the gem
+rake build VERSION=0.1.5      # builds tools/ and the gem
 ```
 
 With only Docker:
@@ -60,7 +60,7 @@ With only Docker:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e CI=1 -v "$PWD":/w -w /w node:24-slim \
   sh -c 'npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 run build'
 /path/to/cosmos/openc3.sh cli rake stamp
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.4
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.5
 ```
 
 Then commit `tools/` and `prebuilt.sha256`.
@@ -119,7 +119,7 @@ DefExplorer.vue ──► DefinitionStore (services/loader.js) ──► Definit
 | `src/services/cache.js` | IndexedDB wrapper, memory fallback |
 | `src/services/loader.js` | load orchestration, stamps, rechecks, deep-link fetch |
 | `src/services/snippets.js`, `format.js` | `tlm()`, `wait_check()`, `cmd()` snippets, polynomial equations, display formatting |
-| `tests/unit/` | 120 vitest tests |
+| `tests/unit/` | 127 vitest tests |
 | `tests/e2e/` | Playwright: acceptance criteria and perf |
 | `tests/fixtures/demo.js` | INST / INST2 / EXAMPLE fixtures in `as_json` shape |
 | `tests/stress/` | stress target generator, `bench.js` (node benchmark of each phase) |

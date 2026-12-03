@@ -7,7 +7,7 @@
  *                        ?latency=ms  simulated API latency (default 40)
  *                        ?denied=INST2,EXAMPLE  simulate Enterprise role denial
  *                        ?fail=INST2,EXAMPLE  those targets' telemetry request gets no response
- *                        ?bad=INST  one INST telemetry item is null (malformed data)
+ *                        ?bad=INST  adds an INST telemetry packet that can't be read
  */
 import { demoTargets } from '../../tests/fixtures/demo.js'
 import { generateStressTarget } from '../../tests/stress/stressTarget.js'
@@ -142,7 +142,7 @@ export function mockBackend() {
       noReply: (q.get('fail') || '').split(',').filter(Boolean),
     })
     const bad = shared.targets[q.get('bad')]
-    if (bad) bad.tlm[0].items.push(null)
+    if (bad) bad.tlm.push({ packet_name: 'BROKEN', items: 5 })
     if (globalThis.window) window.__defexplorerMock = shared
   }
   return shared
