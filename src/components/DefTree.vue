@@ -74,6 +74,8 @@
             icon="mdi-alert-circle"
             color="openc3-red"
             class="ml-1"
+            title="Failed to load. Click to see why."
+            @click.stop="$emit('problem', row.target)"
           />
           <span v-if="row.count !== undefined" class="count">{{
             row.count
@@ -98,7 +100,7 @@ export default {
     showHidden: { type: Boolean, default: false },
     selection: { type: Object, default: null },
   },
-  emits: ['select'],
+  emits: ['select', 'problem'],
   data() {
     // pinned: keep the selection in view until the user scrolls or clicks
     return { ROW_HEIGHT, expanded: new Set(), pinned: false }
@@ -141,7 +143,9 @@ export default {
           loading: status === 'loading' || status === 'pending',
           error: status === 'error',
           title:
-            status === 'error' ? st.errors[name] : `${packetCount} packets`,
+            status === 'error'
+              ? (st.problems[name]?.list || []).map((p) => p.reason).join('\n')
+              : `${packetCount} packets`,
           count: t ? packetCount : undefined,
           icon: 'mdi-target',
         })
@@ -237,6 +241,7 @@ export default {
     onClick(row) {
       if (row.type === 'target' || row.type === 'group') {
         if (row.expandable) this.toggle(row)
+        else if (row.error) this.$emit('problem', row.target)
         return
       }
       if (row.type === 'packet' && !this.expanded.has(row.key)) this.toggle(row)

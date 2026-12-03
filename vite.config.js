@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import pkg from './package.json' with { type: 'json' }
 import { devServerPlugin } from '@openc3/js-common/viteDevServerPlugin'
 
 // Production / COSMOS dev-server build, from the COSMOS 7.6 tool_vue generator template.
@@ -39,6 +40,7 @@ export default defineConfig((options) => {
       dedupe: ['single-spa', 'vue', 'vuetify', 'vue-router', 'pinia'],
     },
     define: {
+      __TOOL_VERSION__: JSON.stringify(pkg.version),
       __BASE_URL__: JSON.stringify('/tools/defexplorer'),
     },
     optimizeDeps: {
