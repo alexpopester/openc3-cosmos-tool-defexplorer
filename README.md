@@ -107,7 +107,7 @@ All of these were checked against the **standalone harness with the mock API**. 
 | Copied `cmd()` / `tlm()` snippets run unchanged in Script Runner | ✅ snippet format unit-tested ⚠ **not yet run in Script Runner** |
 | A deep link opened in a new tab lands on the same item | ✅ e2e (including names like `P</5\|\>`) |
 | A plugin update refreshes that target within a minute of window focus | ✅ e2e (with a simulated stamp change) |
-| Stress: tree < 2 s, index < 5 s, search < 100 ms, no UI freeze > 200 ms | ✅ e2e (see numbers below) |
+| Stress: tree < 2 s, index < 5 s, search < 100 ms, no UI freeze > 200 ms | ✅ in the harness (see numbers below) ❌ **with the real COSMOS client**: first tree 3.9 s and a 1.0 s UI freeze (see Known gaps) |
 | On Enterprise, a user without access to a target doesn't see it | ✅ e2e (with a simulated auth error) ⚠ |
 | No write API is ever called | ✅ unit + e2e call logging |
 
@@ -116,7 +116,9 @@ All of these were checked against the **standalone harness with the mock API**. 
 ## Known gaps and risks
 
 - **Fixtures are not captured data** (see "Do this first"). In particular, check how `limits.response` serializes (the fixtures assume Ruby `#<Class:0x…>`), how binary `default`s look, and how Python targets name conversion classes. `shortClassName()` already handles the `::`, `.` and `#<…>` forms.
-- **Large targets and `OpenC3Api` parsing:** `OpenC3Api` parses responses with `lossless-json` on the main thread, so BigInts survive. That is much slower than `JSON.parse`, so a single 100k-item target response may freeze the UI for longer than 200 ms on a real system. The harness can't show this. If it bites, have the worker fetch `get_all_*` itself (it would need the auth token and a BigInt-safe parse).
+- **Known issue: the page freezes while a very large target is fetched.** `OpenC3Api` parses each response with `lossless-json` on the main thread, in one step the tool can't split up. Measured on COSMOS 7.4.1 with its real API client and one mocked 100,000-item target (about 38 MB of JSON): first tree 3.9 s (target 2 s), full load 3.9 s, longest freeze 1.0 s (limit 200 ms). Searches took 27–61 ms. The page works normally afterwards, and reopening from the cache skips this parse. A real 4,406-item, 15-target install loaded in about 0.6 s. The harness can't show this because it mocks `OpenC3Api`.
+  - **Decision (2026-12-03): leave it for now.** Having the worker fetch and parse `get_all_*` would bypass the shared client the design calls for. The tool would then have to handle login tokens, errors and BigInt-safe parsing itself, and COSMOS updates could break it.
+  - **Revisit if** someone needs a target far larger than that install's, and raise it with OpenC3 before phase 2. Measure any worker fix: passing the parsed data back to the page can also freeze it.
 - **Username for the cache key** comes from `window.OpenC3Auth.user().preferred_username` (the same source Script Runner uses). Verify this on Enterprise. Other users' cache entries are purged when the tool opens. COSMOS has no logout hook for tools, so `services/session.js` wipes the cache when a different login opens the tool, and on logout while the tool is open.
 - **Worker:** inlined as a blob URL. If a CSP blocks `blob:` workers, the tool falls back to main-thread search and says so in the status bar.
 - **Search worst cases:** a term in every one of 100k descriptions (for example "sensor" in the stress target) takes about 150 ms in the worker. The UI stays responsive, but it is above the 100 ms target. Queries under 2 characters don't search.
