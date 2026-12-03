@@ -94,36 +94,35 @@ describe('why a target failed', () => {
     expect(problem.list[0].request).toBe('get_target')
   })
 
-  it.each([
-    ['a missing item', [item('A'), null], 'read', 'tlm T P (item number 2'],
-    [
-      'an odd conversion',
-      [
-        item('A'),
-        item('B', {
-          read_conversion: {
-            class: 'SegmentedPolynomialConversion',
-            params: [[0, 5]],
-          },
-        }),
-      ],
-      'read',
-      'tlm T P B',
-    ],
-    ['a non-text description', [item('A', { description: 5 })], 'index', 'A'],
-    ['a repeated name', [item('A'), item('A')], 'index', 'tlm T P A'],
-  ])('names the definition for %s', async (_, items, step, where) => {
-    const { problem } = await load({ tlm: async () => [packet('P', items)] })
-    expect(problem.list[0].step).toBe(step)
-    expect(problem.list[0].where).toContain(where)
-    expect(problem.list[0].error).not.toContain('[at ')
+  it('names the packet that could not be read', async () => {
+    const { problem } = await load({ tlm: async () => [packet('P', 5)] })
+    expect(problem.list[0].step).toBe('read')
+    expect(problem.list[0].where).toBe('tlm T P')
   })
 
-  it('a definition error mentioning "permission" is not taken for a denial', async () => {
-    const { store } = await load({
-      tlm: async () => [packet('PERMISSION', [item('A'), item('A')])],
+  it('names the item, and is not taken for a denial, when search fails', async () => {
+    const bad = item('PERMISSION', { states: { X: {} } })
+    const search = await createSearchClient({
+      forceLocal: true,
+      indexedDB: null,
     })
+    search.commit = async () => {
+      throw new Error('permission.x is not a function [at cmd|T|A/B|C]')
+    }
+    const store = new DefinitionStore({
+      api: {
+        getTargetNames: async () => ['T'],
+        getTarget: async () => ({ id: '1' }),
+        getAllCmds: async () => [],
+        getAllTlm: async () => [packet('P', [bad])],
+      },
+      search,
+    })
+    await store.init()
     expect(store.state.status.T).toBe('error')
+    const [p] = store.state.problems.T.list
+    expect(p).toMatchObject({ step: 'index', where: 'cmd T A/B C' })
+    expect(p.error).not.toContain('[at ')
   })
 
   it('retry clears the problem once it works', async () => {
@@ -139,5 +138,83 @@ describe('why a target failed', () => {
     const text = problemReport('T', problem)
     for (const s of ['Target: T', 'get_all_tlm', 'Time:', 'no response'])
       expect(text).toContain(s)
+  })
+})
+
+// COSMOS sends text with characters outside Latin-1 this way (io/json_rpc.rb)
+const raw = (bytes) => ({ json_class: 'String', raw: [...bytes] })
+const utf8 = (s) => raw(new TextEncoder().encode(s))
+
+describe('unusual definitions still load', () => {
+  it.each([
+    [
+      'special characters',
+      { description: utf8('path – “abs” Ω') },
+      'path – “abs” Ω',
+    ],
+    [
+      'Windows-1252 text',
+      { description: raw([100, 111, 110, 0x92, 116]) },
+      'don’t',
+    ],
+    ['a number', { description: 5 }, '5'],
+    ['an object', { description: { a: 1 } }, '{"a":1}'],
+    ['a list', { description: ['one', 'two'] }, 'one\ntwo'],
+    ['null', { description: null }, ''],
+  ])('description given as %s', async (_, fields, text) => {
+    const { store } = await load({
+      cmd: async () => [packet('COMMAND/SWDL', [item('F', fields)])],
+      tlm: async () => [],
+    })
+    expect(store.state.errors.T).toBeUndefined()
+    expect(store.state.status.T).toBe('loaded')
+    const it0 = store.getItem('cmd', 'T', 'COMMAND/SWDL', 'F')
+    expect(it0.description).toBe(text)
+  })
+
+  it('special characters in packets, units and states, and search finds them', async () => {
+    const { store } = await load({
+      tlm: async () => [
+        {
+          ...packet('P', [
+            item('R', {
+              units: utf8('kΩ'),
+              format_string: utf8('%d Ω'),
+              states: { GO: { value: 1, hazardous: utf8('don’t') } },
+            }),
+          ]),
+          description: utf8('Über – resistance'),
+          hazardous_description: utf8('a – b'),
+        },
+      ],
+    })
+    expect(store.state.status.T).toBe('loaded')
+    const p = store.getPacket('tlm', 'T', 'P')
+    expect(p.description).toBe('Über – resistance')
+    expect(p.hazardousDescription).toBe('a – b')
+    expect(p.items[0].units).toBe('kΩ')
+    expect(p.items[0].states[0].hazardousDescription).toBe('don’t')
+    const { results } = await store.search.search('resistance')
+    expect(results.length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['a missing item', [item('A'), null]],
+    ['a repeated name', [item('A'), item('A')]],
+    [
+      'a segment with one coefficient',
+      [
+        item('A', {
+          read_conversion: {
+            class: 'SegmentedPolynomialConversion',
+            params: [[0, 5]],
+          },
+        }),
+      ],
+    ],
+  ])('%s', async (_, items) => {
+    const { store } = await load({ tlm: async () => [packet('P', items)] })
+    expect(store.state.errors.T).toBeUndefined()
+    expect(store.state.status.T).toBe('loaded')
   })
 })

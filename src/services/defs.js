@@ -35,6 +35,29 @@ export function plainValue(v) {
   return v
 }
 
+/**
+ * A text field as a string. COSMOS sends any string with characters outside
+ * Latin-1 (en dashes, curly quotes, ohm signs...) or control characters as
+ * {"json_class":"String","raw":[...bytes]}, even in descriptions.
+ */
+export function textValue(v) {
+  if (v === undefined || v === null || v === false) return ''
+  if (typeof v === 'string') return v
+  if (Array.isArray(v)) return v.map(textValue).filter(Boolean).join('\n')
+  if (typeof v !== 'object') return String(v)
+  if (Array.isArray(v.raw)) {
+    const bytes = Uint8Array.from(v.raw, Number)
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      return new TextDecoder('windows-1252').decode(bytes)
+    }
+  }
+  return JSON.stringify(plainValue(v))
+}
+
+const optionalText = (v) => textValue(v) || undefined
+
 export function bytesToHex(bytes) {
   return (
     '0x' +
@@ -92,11 +115,15 @@ export function normalizeConversion(raw) {
       .filter((s) => Array.isArray(s))
       .map(([lowerBound, coeffs]) => ({
         lowerBound: Number(lowerBound),
-        coefficients: (coeffs || []).map(Number),
+        coefficients: (Array.isArray(coeffs) ? coeffs : [coeffs ?? []])
+          .flat()
+          .map(Number),
       }))
   } else if (/^GenericConversion$/i.test(short)) {
     conv.type = 'generic'
-    conv.code = conv.params[0] != null ? String(conv.params[0]) : ''
+    conv.code = textValue(
+      Array.isArray(raw.params) ? raw.params[0] : raw.params,
+    )
   }
   return conv
 }
@@ -112,8 +139,7 @@ function normalizeStates(raw) {
       color: s.color ? String(s.color).toUpperCase() : undefined,
       // COSMOS stores the hazardous description (possibly "") as the value
       hazardous: hz !== undefined && hz !== null && hz !== false,
-      hazardousDescription:
-        typeof hz === 'string' && hz.length ? hz : undefined,
+      hazardousDescription: hz && hz !== true ? optionalText(hz) : undefined,
       messagesDisabled: !!s.messages_disabled,
     })
   })
@@ -185,9 +211,9 @@ export function normalizeItem(raw, packet) {
     kind: packet.kind,
     target: packet.target,
     packet: packet.name,
-    name: String(raw.name),
+    name: textValue(raw.name),
     key: raw.key && raw.key !== raw.name ? raw.key : undefined,
-    description: raw.description || '',
+    description: textValue(raw.description),
     isId: raw.id_value !== undefined && raw.id_value !== null,
     idValue: plainValue(raw.id_value),
     bitOffset: num(raw.bit_offset) ?? 0,
@@ -203,9 +229,9 @@ export function normalizeItem(raw, packet) {
     hidden: !!raw.hidden,
     parentItem: raw.parent_item || undefined,
     derived: dataType === 'DERIVED',
-    units: raw.units || undefined,
-    unitsFull: raw.units_full || undefined,
-    formatString: raw.format_string || undefined,
+    units: optionalText(raw.units),
+    unitsFull: optionalText(raw.units_full),
+    formatString: optionalText(raw.format_string),
     readConversion: normalizeConversion(raw.read_conversion) || undefined,
     writeConversion: normalizeConversion(raw.write_conversion) || undefined,
     states: normalizeStates(raw.states),
@@ -257,11 +283,11 @@ export function normalizePacket(raw, kind, targetName) {
   const packet = {
     kind,
     target: String(raw.target_name || targetName),
-    name: String(raw.packet_name),
-    description: raw.description || '',
+    name: textValue(raw.packet_name),
+    description: textValue(raw.description),
     endianness: raw.endianness || undefined,
     hazardous: !!raw.hazardous,
-    hazardousDescription: raw.hazardous_description || undefined,
+    hazardousDescription: optionalText(raw.hazardous_description),
     hidden: !!raw.hidden,
     disabled: !!raw.disabled,
     virtual: !!raw.virtual,
@@ -278,7 +304,9 @@ export function normalizePacket(raw, kind, targetName) {
         ? plainValue(raw.meta)
         : undefined,
   }
-  const items = (raw.items || []).map((i) => normalizeItem(i, packet))
+  const items = (raw.items || [])
+    .filter((i) => i && typeof i === 'object')
+    .map((i) => normalizeItem(i, packet))
   packet.items = items
   packet.itemCount = items.length
   packet.size = packetSize(items)

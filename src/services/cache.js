@@ -10,7 +10,7 @@
 const DB_NAME = 'openc3-defexplorer'
 const STORE = 'targets'
 // Bump when the normalized model or index options change so old caches are ignored.
-export const CACHE_VERSION = 2
+export const CACHE_VERSION = 3
 
 export function cacheKey(scope, user, target) {
   return `${scope || 'DEFAULT'}|${user || 'anonymous'}|${target}`
