@@ -57,6 +57,7 @@ export class DefinitionStore {
     scope = 'DEFAULT',
     user = 'anonymous',
     useIndexedDB = true,
+    session = { changed: false, remember() {} },
     concurrency = 4,
     reactive = (x) => x,
     markRaw = (x) => x,
@@ -67,6 +68,8 @@ export class DefinitionStore {
     this.scope = scope
     this.user = user
     this.useIndexedDB = useIndexedDB
+    this.session = session
+    this.saved = Promise.resolve()
     this.concurrency = concurrency
     this.markRaw = markRaw
     this.now = now
@@ -84,6 +87,7 @@ export class DefinitionStore {
       packetCount: 0,
       version: 0, // bumps whenever definitions change
       cacheMode: null,
+      saving: false,
       searchMode: search ? search.mode : null,
       startedAt: 0,
       firstTargetAt: 0,
@@ -133,6 +137,11 @@ export class DefinitionStore {
       useIndexedDB: this.useIndexedDB,
     })
     this.state.cacheMode = cacheMode
+    // Definitions cached by an earlier login must not be shown to this one
+    if (this.session.changed) {
+      await this.search.clearAll()
+      this.session.remember()
+    }
     // Shared lab PCs: never keep another user's cached definitions around
     try {
       await this.search.purgeOtherUsers()
@@ -166,6 +175,18 @@ export class DefinitionStore {
     this.lastCheck = this.now()
     this.state.loading = false
     this.state.doneAt = this.now()
+    this._save()
+  }
+
+  /** Finish writing big targets to the cache in the background. */
+  _save() {
+    this.state.saving = true
+    this.saved = this.search
+      .flush()
+      .catch(() => {})
+      .then(() => {
+        this.state.saving = false
+      })
   }
 
   /** Load one target from cache (if its stamp matches) or from the API. */
@@ -310,6 +331,7 @@ export class DefinitionStore {
           await this.loadTarget(n, { force: true, targetHash: thash })
         }
       })
+      if (changed) this._save()
       return changed
     })()
     try {

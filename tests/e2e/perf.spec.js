@@ -99,6 +99,9 @@ test('stress target from the IndexedDB cache: fast reopen without long UI freeze
   await expect(status).toHaveAttribute('data-load-ms', /\d+/, {
     timeout: 60_000,
   })
+  await expect(status).toHaveAttribute('data-saving', 'false', {
+    timeout: 30_000,
+  })
   await page.addInitScript(() => {
     window.__longTasks = []
     new PerformanceObserver((list) => {

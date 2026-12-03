@@ -158,7 +158,9 @@ describe('SearchEngine', () => {
 
   it('round-trips through the serialized index', () => {
     const t = targets[0]
-    const json = new SearchEngine().build(t.name, buildDocs(t))
+    const built = new SearchEngine()
+    built.build(t.name, buildDocs(t))
+    const json = built.serialize(t.name)
     const e2 = new SearchEngine()
     e2.load(t.name, json)
     const a = e2

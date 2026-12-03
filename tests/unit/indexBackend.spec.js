@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { IndexBackend, slice } from '@/services/indexBackend.js'
+import {
+  IndexBackend,
+  slice,
+  DEFER_DOCUMENTS,
+} from '@/services/indexBackend.js'
 import { normalizeTarget } from '@/services/defs.js'
 import { emptyFilters } from '@/services/search.js'
 import { demoTargets } from '../fixtures/demo.js'
@@ -78,5 +82,70 @@ describe('IndexBackend', () => {
         tooShort: true,
       })
     })
+  })
+})
+
+describe('saving big targets', () => {
+  const big = (description = 'first') => [
+    {
+      kind: 'tlm',
+      target: 'BIG',
+      name: 'PKT',
+      description,
+      itemCount: DEFER_DOCUMENTS,
+      items: Array.from({ length: DEFER_DOCUMENTS }, (_, i) => ({
+        kind: 'tlm',
+        target: 'BIG',
+        packet: 'PKT',
+        name: `ITEM${i}`,
+        dataType: 'UINT',
+      })),
+    },
+  ]
+  async function backend(idb = new IDBFactory()) {
+    const b = new IndexBackend({ indexedDB: idb, idleMs: 0 })
+    await b.configure({ scope: 'S', user: 'u' })
+    b.ingest('BIG', 'tlm', big())
+    await b.commit('BIG', 's1')
+    return b
+  }
+
+  it('is searchable after commit and cached after flush', async () => {
+    const b = await backend()
+    expect(b.search('ITEM42', emptyFilters()).total).toBeGreaterThan(0)
+    expect(await b.cache.get('BIG', 's1')).toBeNull()
+    await b.flush()
+    expect(await b.restore('BIG', 's1')).toMatchObject({ hit: true })
+  })
+
+  it('refresh, removal or a new login cancels the write', async () => {
+    for (const cancel of ['clearCache', 'clearAll', 'remove']) {
+      const b = await backend()
+      await b[cancel]('BIG')
+      await b.flush()
+      expect(await b.cache.get('BIG', 's1'), cancel).toBeNull()
+    }
+  })
+
+  it('only the newest version is written', async () => {
+    const b = await backend()
+    b.ingest('BIG', 'tlm', big('second'))
+    await b.commit('BIG', 's2')
+    await b.flush()
+    expect(await b.cache.get('BIG', 's1')).toBeNull()
+    expect((await b.cache.get('BIG', 's2')).defs.tlm[0].description).toBe(
+      'second',
+    )
+  })
+
+  it('waits for a pause in searching', async () => {
+    const b = await backend()
+    b.idleMs = 60
+    b.search('ITEM1', emptyFilters())
+    const done = b.flush()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(await b.cache.get('BIG', 's1')).toBeNull()
+    await done
+    expect(await b.cache.get('BIG', 's1')).not.toBeNull()
   })
 })

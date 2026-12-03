@@ -436,3 +436,60 @@ test('tree icons sit beside names, not on top of them', async ({ page }) => {
   const icon = await row.locator('.mdi-gauge').boundingBox()
   expect(icon.x).toBeGreaterThanOrEqual(label.x + label.width)
 })
+
+test('logging out clears the cached definitions', async ({ page, context }) => {
+  const cached = (p) =>
+    p.evaluate(async () => {
+      const dbs = await indexedDB.databases()
+      if (!dbs.some((d) => d.name === 'openc3-defexplorer')) return 0
+      return new Promise((resolve) => {
+        const r = indexedDB.open('openc3-defexplorer')
+        r.onsuccess = () => {
+          const c = r.result.transaction('targets').objectStore('targets')
+          c.count().onsuccess = (e) => {
+            r.result.close()
+            resolve(e.target.result)
+          }
+        }
+      })
+    })
+  const fetched = () =>
+    page.evaluate(
+      () =>
+        window.__defexplorerMock.calls.filter((c) =>
+          c.method.startsWith('get_all_'),
+        ).length,
+    )
+  // A second page outside the tool, like another COSMOS tab
+  const other = await context.newPage()
+  await other.route('**/blank', (r) =>
+    r.fulfill({ contentType: 'text/html', body: 'other tab' }),
+  )
+  await other.goto('blank')
+  await other.evaluate(() => (localStorage.openc3Token = 'ses_one'))
+  await open(page)
+  await page.reload()
+  await loaded(page)
+  expect(await fetched()).toBe(0)
+
+  // logout in another tab
+  await other.evaluate(() => delete localStorage.openc3Token)
+  await expect.poll(() => cached(other)).toBe(0)
+
+  // a different login never uses what an earlier one cached
+  await other.evaluate(() => (localStorage.openc3Token = 'ses_two'))
+  await page.reload()
+  await loaded(page)
+  expect(await fetched()).toBe(6)
+  await other.evaluate(() => (localStorage.openc3Token = 'ses_three'))
+  await page.reload()
+  await loaded(page)
+  expect(await fetched()).toBe(6)
+
+  // logout in this tab: COSMOS drops the token and reloads
+  expect(await cached(other)).toBeGreaterThan(0)
+  await page.evaluate(() => delete localStorage.openc3Token)
+  await page.goto('blank').catch(() => {})
+  await page.close()
+  await expect.poll(() => cached(other)).toBe(0)
+})

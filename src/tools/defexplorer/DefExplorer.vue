@@ -202,6 +202,7 @@
       data-test="status"
       :data-first-target-ms="firstTargetMs"
       :data-load-ms="loadMs"
+      :data-saving="store ? String(store.state.saving) : undefined"
       :data-search-ms="perf.search"
     >
       <template v-if="store">
@@ -267,6 +268,8 @@ import { DefinitionApi, currentScope, currentUser } from '../../services/api.js'
 import { DefinitionStore } from '../../services/loader.js'
 import { createSearchClient } from '../../services/searchClient.js'
 import { itemId } from '../../services/defs.js'
+import { cacheSession } from '../../services/session.js'
+import { deleteCacheDatabase } from '../../services/cache.js'
 import {
   debounce,
   copyText,
@@ -473,6 +476,17 @@ export default {
       document.visibilityState === 'visible' && this.onFocus()
     window.addEventListener('resize', this.onResize)
     window.addEventListener('keydown', this.onKey)
+    // Logging out removes the token, here (then reloads) or in another tab
+    this.loggedIn = !!localStorage.openc3Token
+    this.onPageHide = () => {
+      if (this.loggedIn && !localStorage.openc3Token) deleteCacheDatabase()
+    }
+    this.onStorage = (e) => {
+      if (e.key === 'openc3Token' && !e.newValue && this.search)
+        this.search.clearAll().catch(() => {})
+    }
+    window.addEventListener('pagehide', this.onPageHide)
+    window.addEventListener('storage', this.onStorage)
     window.addEventListener('focus', this.onFocus)
     document.addEventListener('visibilitychange', this.onVisible)
     // The COSMOS frame (footer, banners) can settle after the tool mounts
@@ -489,6 +503,8 @@ export default {
     window.removeEventListener('resize', this.onResize)
     this.frameObserver.disconnect()
     window.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('pagehide', this.onPageHide)
+    window.removeEventListener('storage', this.onStorage)
     window.removeEventListener('focus', this.onFocus)
     document.removeEventListener('visibilitychange', this.onVisible)
     this.debouncedSearch.cancel()
@@ -505,6 +521,10 @@ export default {
         search,
         scope: currentScope(),
         user: currentUser(),
+        session: cacheSession(
+          window.localStorage,
+          window.localStorage.openc3Token,
+        ),
         useIndexedDB: typeof indexedDB !== 'undefined' && !!window.indexedDB,
         reactive,
         markRaw,

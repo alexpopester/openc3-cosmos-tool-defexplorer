@@ -82,6 +82,15 @@ function openIdb(idb) {
   })
 }
 
+/** Best effort wipe while the page is unloading (the worker is going away too). */
+export function deleteCacheDatabase(idb = globalThis.indexedDB) {
+  try {
+    idb.deleteDatabase(DB_NAME)
+  } catch {
+    /* nothing more we can do */
+  }
+}
+
 export class DefinitionCache {
   constructor({ scope, user, indexedDB } = {}) {
     this.scope = scope || 'DEFAULT'
@@ -161,6 +170,12 @@ export class DefinitionCache {
     const keys = await this.backend.keys()
     for (const k of keys)
       if (String(k).startsWith(prefix)) await this.backend.delete(k)
+  }
+
+  /** Remove everything, for every user and scope. */
+  async clearAll() {
+    await this.open()
+    for (const k of await this.backend.keys()) await this.backend.delete(k)
   }
 
   /** Remove entries belonging to other users on this browser (shared lab PCs). */
