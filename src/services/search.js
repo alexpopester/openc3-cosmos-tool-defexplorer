@@ -81,11 +81,18 @@ export function itemFlags(item, packet) {
 /** Search documents for one normalized target. */
 export function buildDocs(target) {
   const docs = []
+  // Errors name the definition; only the message survives leaving the worker
+  const add = (id, make) => {
+    try {
+      docs.push({ id, ...make() })
+    } catch (e) {
+      throw new Error(`${e.message} [at ${id}]`)
+    }
+  }
   for (const kind of ['cmd', 'tlm']) {
     for (const p of target[kind] || []) {
       const hiddenPacket = !!(p.hidden || p.disabled)
-      docs.push({
-        id: itemId(kind, p.target, p.name),
+      add(itemId(kind, p.target, p.name), () => ({
         docType: 'packet',
         kind,
         target: p.target,
@@ -100,11 +107,10 @@ export function buildDocs(target) {
         packet_description: '',
         flags: p.hazardous ? ['hazardous'] : [],
         hiddenPacket,
-      })
+      }))
       for (const it of p.items || []) {
         const units = [it.units, it.unitsFull].filter(Boolean)
-        docs.push({
-          id: itemId(kind, p.target, p.name, it.name),
+        add(itemId(kind, p.target, p.name, it.name), () => ({
           docType: 'item',
           kind,
           target: p.target,
@@ -122,7 +128,7 @@ export function buildDocs(target) {
           packet_description: firstLine(p.description),
           flags: itemFlags(it, p),
           hiddenPacket,
-        })
+        }))
       }
     }
   }

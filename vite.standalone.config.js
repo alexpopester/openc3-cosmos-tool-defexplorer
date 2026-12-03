@@ -8,6 +8,7 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import pkg from './package.json' with { type: 'json' }
 
 // COSMOS's proxy treats any /tools path ending in ".xyz" as a file. Definition
 // links that end that way get a 404, so the harness does the same.
@@ -48,6 +49,7 @@ export default defineConfig({
     extensions: ['.mjs', '.js', '.json', '.vue'],
   },
   define: {
+    __TOOL_VERSION__: JSON.stringify(pkg.version),
     __BASE_URL__: JSON.stringify('/tools/defexplorer'),
   },
   server: { port: 5173, fs: { allow: [resolve(__dirname)] } },

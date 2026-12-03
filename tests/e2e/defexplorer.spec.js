@@ -493,3 +493,28 @@ test('logging out clears the cached definitions', async ({ page, context }) => {
   await page.close()
   await expect.poll(() => cached(other)).toBe(0)
 })
+
+test('a failed target shows why, with details to copy and a retry', async ({
+  page,
+}) => {
+  await open(page, '', 'fail=INST2&bad=INST')
+  const status = page.locator('[data-test=status-errors]')
+  await expect(status).toContainText('2 targets failed to load')
+  await status.click()
+  const lost = page.locator('[data-test=problem-INST2]')
+  await expect(lost).toContainText('connection was lost')
+  await expect(lost).toContainText('get_all_tlm')
+  const bad = page.locator('[data-test=problem-INST]')
+  await expect(bad).toContainText('Where: tlm INST ')
+  await page.screenshot({ path: 'test-results/problems.png' })
+  await lost.locator('[data-test=problem-copy]').click()
+  expect(await clipboard(page)).toContain('Target: INST2')
+  await page.evaluate(() => window.__defexplorerMock.noReply.clear())
+  await lost.locator('[data-test=problem-retry]').click()
+  await expect(lost).toHaveCount(0)
+  await page.locator('[data-test=problems-close]').click()
+  await expect(status).toContainText('1 target failed to load')
+  // The tree leads there too
+  await treeRow(page, 't|INST').click()
+  await expect(bad).toBeVisible()
+})

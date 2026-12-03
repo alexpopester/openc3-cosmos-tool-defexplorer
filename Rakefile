@@ -19,7 +19,6 @@ def source_fingerprint
   digest = Digest::SHA256.new
   files.sort.each do |f|
     content = File.binread(f).gsub("\r\n", "\n")
-    content = content.gsub(/^  "version": .*$/, '') if f == 'package.json'
     digest << f << "\0" << content << "\0"
   end
   digest.hexdigest

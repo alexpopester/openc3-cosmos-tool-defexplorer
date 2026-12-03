@@ -121,6 +121,7 @@
           :show-hidden="filters.showHidden"
           :selection="selection"
           @select="selectFromTree"
+          @problem="showProblems = true"
         />
       </div>
       <div class="splitter" title="Drag to resize" @mousedown="startDrag" />
@@ -156,6 +157,26 @@
           <template v-if="store && store.state.fatal">
             <v-icon icon="mdi-alert-circle" color="openc3-red" size="large" />
             <div>{{ store.state.fatal }}</div>
+          </template>
+          <template
+            v-else-if="
+              store &&
+              selection.packet &&
+              store.state.status[selection.target] === 'error'
+            "
+          >
+            <v-icon icon="mdi-alert-circle" color="openc3-red" size="large" />
+            <div>
+              {{ selection.target }} {{ selection.packet }} isn't available
+              because {{ selection.target }} failed to load.
+            </div>
+            <v-btn
+              size="small"
+              variant="tonal"
+              class="text-none"
+              @click="showProblems = true"
+              >Show why</v-btn
+            >
           </template>
           <template v-else-if="selection.packet && !resolving">
             <v-icon icon="mdi-help-circle-outline" size="large" />
@@ -233,18 +254,34 @@
         <span v-if="searchMode === 'main-thread'" class="warn"
           >Search running on main thread (workers unavailable)</span
         >
-        <span v-if="errorTargets.length" class="err" :title="errorTitle">
+        <button
+          v-if="errorTargets.length"
+          type="button"
+          class="err"
+          :title="errorTitle"
+          data-test="status-errors"
+          @click="showProblems = true"
+        >
           <v-icon size="x-small" icon="mdi-alert-circle" />
           {{ errorTargets.length }} target{{
             errorTargets.length === 1 ? '' : 's'
           }}
-          failed to load
-        </span>
+          failed to load: show why
+        </button>
         <span v-if="deniedCount" :title="deniedTitle"
           >{{ deniedCount }} not accessible</span
         >
       </template>
     </div>
+
+    <LoadProblems
+      v-if="store"
+      v-model="showProblems"
+      :problems="store.state.problems"
+      :status="store.state.status"
+      @retry="(name) => store.retry(name)"
+      @copied="({ ok }) => copied({ text: 'error details', ok })"
+    />
 
     <v-snackbar
       v-model="snack.show"
@@ -263,6 +300,7 @@ import { TopBar } from '@openc3/vue-common/components'
 import DefTree from '../../components/DefTree.vue'
 import ResultsList from '../../components/ResultsList.vue'
 import PacketView from '../../components/PacketView.vue'
+import LoadProblems from '../../components/LoadProblems.vue'
 import DetailPane from '../../components/DetailPane.vue'
 import { DefinitionApi, currentScope, currentUser } from '../../services/api.js'
 import { DefinitionStore } from '../../services/loader.js'
@@ -281,11 +319,19 @@ const LEFT_WIDTH_KEY = 'defexplorer.leftWidth'
 const SEARCH_DEBOUNCE_MS = 80
 
 export default {
-  components: { TopBar, DefTree, ResultsList, PacketView, DetailPane },
+  components: {
+    TopBar,
+    DefTree,
+    ResultsList,
+    PacketView,
+    DetailPane,
+    LoadProblems,
+  },
   data() {
     return {
       title: 'Definition Explorer',
       store: null,
+      showProblems: false,
       search: null,
       searchMode: null,
       height: 600,
@@ -359,7 +405,10 @@ export default {
     },
     errorTitle() {
       return this.errorTargets
-        .map((n) => `${n}: ${this.store.state.errors[n]}`)
+        .map((n) => {
+          const list = this.store.state.problems[n]?.list || []
+          return `${n}: ${list.map((p) => p.reason).join(' ')}`
+        })
         .join('\n')
     },
     loadTime() {
@@ -847,6 +896,9 @@ export default {
   color: rgb(var(--v-theme-openc3-yellow));
 }
 .statusbar .err {
+  flex: none;
+  text-decoration: underline;
+  cursor: pointer;
   color: rgb(var(--v-theme-openc3-red));
 }
 .snack-text {

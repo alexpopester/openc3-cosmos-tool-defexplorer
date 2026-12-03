@@ -5,12 +5,9 @@
  * Framework-agnostic: the Vue layer passes `reactive` and `markRaw` in so the
  * 100k-item definition objects are never made deeply reactive.
  */
-import { normalizePacket, targetStamp, itemId } from './defs.js'
+import { normalizePacket, normalizeItem, targetStamp, itemId } from './defs.js'
 import { slice, SLICE_ITEMS } from './indexBackend.js'
-
-const errorMessage = (e) => String((e && e.message) || e)
-const isDenied = (msg) =>
-  /not authorized|unauthorized|forbidden|permission/i.test(msg)
+import { describeProblem, errorMessage, isDenied } from './problems.js'
 
 export const RECHECK_INTERVAL_MS = 60 * 1000
 
@@ -36,13 +33,33 @@ export async function normalizeChunked(raws, kind, target, budgetMs = 12) {
   const out = []
   let start = performance.now()
   for (const raw of raws || []) {
-    out.push(normalizePacket(raw, kind, target))
+    try {
+      out.push(normalizePacket(raw, kind, target))
+    } catch (e) {
+      e.where = locate(raw, kind, target)
+      throw e
+    }
     if (performance.now() - start > budgetMs) {
       await yieldToUI()
       start = performance.now()
     }
   }
   return out
+}
+
+/** Name the packet, and the item if possible, that normalizePacket choked on. */
+function locate(raw, kind, target) {
+  const packet = (raw && raw.packet_name) || '(no name)'
+  const where = `${kind} ${target} ${packet}`
+  const items = raw && Array.isArray(raw.items) ? raw.items : []
+  for (let i = 0; i < items.length; i++) {
+    try {
+      normalizeItem(items[i], { kind, target, name: packet })
+    } catch {
+      return `${where} ${(items[i] && items[i].name) || `(item number ${i + 1}, no name)`}`
+    }
+  }
+  return where
 }
 
 export class DefinitionStore {
@@ -81,6 +98,7 @@ export class DefinitionStore {
       targetNames: [],
       status: {}, // name -> 'pending' | 'loading' | 'loaded' | 'cached' | 'error' | 'denied'
       errors: {}, // name -> message
+      problems: {}, // name -> { when, loaded, list } for targets that failed
       loading: false,
       fatal: null,
       itemCount: 0,
@@ -113,6 +131,7 @@ export class DefinitionStore {
     this.targets.delete(name)
     delete this.state.status[name]
     delete this.state.errors[name]
+    delete this.state.problems[name]
     this._recount()
   }
 
@@ -192,8 +211,12 @@ export class DefinitionStore {
   /** Load one target from cache (if its stamp matches) or from the API. */
   async loadTarget(name, { force = false, targetHash } = {}) {
     this.state.status[name] = 'loading'
+    let step = 'info'
+    let began = performance.now()
     try {
       const thash = targetHash || (await this.api.getTarget(name))
+      step = 'restore'
+      began = performance.now()
       const stamp = targetStamp(thash)
       const ignoredParameters = (thash && thash.ignored_parameters) || []
       if (!force && stamp) {
@@ -226,25 +249,37 @@ export class DefinitionStore {
         }
       }
       const failures = []
+      began = performance.now()
+      const failed = (step) => (error) => {
+        const ms = performance.now() - began
+        failures.push(describeProblem({ step, error, ms }))
+        return []
+      }
       const [cmd, tlm] = await Promise.all([
-        this.api.getAllCmds(name).catch((e) => (failures.push(e), [])),
-        this.api.getAllTlm(name).catch((e) => (failures.push(e), [])),
+        this.api.getAllCmds(name).catch(failed('cmd')),
+        this.api.getAllTlm(name).catch(failed('tlm')),
       ])
+      // A role limited to one half is normal, so only other failures count
+      const problems = failures.filter((f) => !isDenied(f.message))
       if (failures.length === 2) {
         // Enterprise: no cmd_info and no tlm permission on this target -> treat as not visible
-        const msg = errorMessage(failures[0])
         this.targets.delete(name)
         await this.search.remove(name)
-        this.state.status[name] = isDenied(msg) ? 'denied' : 'error'
-        this.state.errors[name] = msg
+        if (problems.length) this._fail(name, problems)
+        else {
+          this.state.status[name] = 'denied'
+          this.state.errors[name] = failures[0].message
+          delete this.state.problems[name]
+        }
         this._recount()
         return
       }
       // Only one half loaded. Never cache it: the missing half would look empty
       // until the stamp changed. A role limited to one half is normal; anything
       // else is an error, kept without a stamp so the next recheck retries it.
-      const failure = failures.length ? errorMessage(failures[0]) : null
-      const retry = failure !== null && !isDenied(failure)
+      const retry = problems.length > 0
+      step = 'read'
+      began = performance.now()
       const defs = {
         name,
         stamp: retry ? null : stamp,
@@ -252,6 +287,8 @@ export class DefinitionStore {
         cmd: await normalizeChunked(cmd, 'cmd', name),
         tlm: await normalizeChunked(tlm, 'tlm', name),
       }
+      step = 'index'
+      began = performance.now()
       // Hand the definitions to the index backend in slices, then build + cache there
       for (const kind of ['cmd', 'tlm']) {
         let start = 0
@@ -262,21 +299,52 @@ export class DefinitionStore {
         }
       }
       this._setTarget(defs)
-      await this.search.commit(name, failure === null ? stamp : null, {
+      await this.search.commit(name, failures.length ? null : stamp, {
         ignoredParameters,
       })
-      this._markLoaded(name, retry ? 'error' : 'loaded')
-      if (retry) this.state.errors[name] = failure
+      this._markLoaded(name, 'loaded')
+      if (retry) this._fail(name, problems)
     } catch (e) {
       const msg = errorMessage(e)
-      this.state.status[name] = isDenied(msg) ? 'denied' : 'error'
-      this.state.errors[name] = msg
+      if (step === 'info' && isDenied(msg)) {
+        this.state.status[name] = 'denied'
+        this.state.errors[name] = msg
+        delete this.state.problems[name]
+      } else {
+        const ms = performance.now() - began
+        this._fail(name, [describeProblem({ step, error: e, ms })])
+      }
+    }
+  }
+
+  /** Load one failed target again. */
+  async retry(name) {
+    if (this.state.loading || this.state.status[name] === 'loading') return
+    await this.loadTarget(name, { force: true })
+    this._save()
+  }
+
+  _fail(name, list) {
+    const t = this.targets.get(name)
+    const count = (kind, noun) => {
+      const n = t ? t[kind].length : 0
+      return `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`
+    }
+    this.state.status[name] = 'error'
+    this.state.errors[name] = list.map((p) => p.message).join('; ')
+    this.state.problems[name] = {
+      when: new Date().toISOString(),
+      loaded: t
+        ? `Available in the tree: ${count('cmd', 'command')} and ${count('tlm', 'telemetry packet')}.`
+        : 'Nothing from this target is available.',
+      list,
     }
   }
 
   _markLoaded(name, how) {
     this.state.status[name] = how
     delete this.state.errors[name]
+    delete this.state.problems[name]
     if (!this.state.firstTargetAt) this.state.firstTargetAt = this.now()
   }
 
@@ -287,6 +355,7 @@ export class DefinitionStore {
     this.adhoc.clear()
     this.state.status = {}
     this.state.errors = {}
+    this.state.problems = {}
     this._recount()
     return this.loadAll({ force: true })
   }

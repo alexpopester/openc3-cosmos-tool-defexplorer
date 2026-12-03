@@ -6,6 +6,8 @@
  * URL options (harness): ?stress=1  add the 100k-item STRESS target
  *                        ?latency=ms  simulated API latency (default 40)
  *                        ?denied=INST2,EXAMPLE  simulate Enterprise role denial
+ *                        ?fail=INST2,EXAMPLE  those targets' telemetry request gets no response
+ *                        ?bad=INST  one INST telemetry item is null (malformed data)
  */
 import { demoTargets } from '../../tests/fixtures/demo.js'
 import { generateStressTarget } from '../../tests/stress/stressTarget.js'
@@ -41,11 +43,12 @@ function busy(fn) {
 }
 
 export class MockBackend {
-  constructor({ stress = false, latency = 0, denied = [] } = {}) {
+  constructor({ stress = false, latency = 0, denied = [], noReply = [] } = {}) {
     this.targets = demoTargets()
     if (stress) this.targets.STRESS = busy(() => generateStressTarget())
     this.latency = latency
     this.denied = new Set(denied)
+    this.noReply = new Set(noReply)
     this.calls = []
     this._json = new Map() // serialized responses; parsing them mirrors what axios does
   }
@@ -98,6 +101,12 @@ export class MockBackend {
       e.name = 'OpenC3::AuthError'
       throw e
     }
+    if (method === 'get_all_tlm' && this.noReply.has(name)) {
+      // What the real OpenC3Api throws on a timeout or lost connection
+      const e = new Error('Request error, no response received')
+      e.name = 'Request error'
+      throw e
+    }
     const t = name ? this.targets[name] : null
     if (name && !t) throw new Error(`Target '${name}' does not exist`)
     switch (method) {
@@ -130,7 +139,10 @@ export function mockBackend() {
       stress: q.has('stress'),
       latency: Number(q.get('latency') ?? (globalThis.window ? 40 : 0)),
       denied: (q.get('denied') || '').split(',').filter(Boolean),
+      noReply: (q.get('fail') || '').split(',').filter(Boolean),
     })
+    const bad = shared.targets[q.get('bad')]
+    if (bad) bad.tlm[0].items.push(null)
     if (globalThis.window) window.__defexplorerMock = shared
   }
   return shared
