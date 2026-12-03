@@ -90,7 +90,7 @@ DefExplorer.vue ──► DefinitionStore (services/loader.js) ──► Definit
 | `src/services/cache.js` | IndexedDB wrapper, memory fallback |
 | `src/services/loader.js` | load orchestration, stamps, rechecks, deep-link fetch |
 | `src/services/snippets.js`, `format.js` | `tlm()`, `wait_check()`, `cmd()` snippets, polynomial equations, display formatting |
-| `tests/unit/` | 97 vitest tests |
+| `tests/unit/` | 106 vitest tests |
 | `tests/e2e/` | Playwright: acceptance criteria and perf |
 | `tests/fixtures/demo.js` | INST / INST2 / EXAMPLE fixtures in `as_json` shape |
 | `tests/stress/` | stress target generator, `bench.js` (node benchmark of each phase) |
@@ -117,7 +117,7 @@ All of these were checked against the **standalone harness with the mock API**. 
 
 - **Fixtures are not captured data** (see "Do this first"). In particular, check how `limits.response` serializes (the fixtures assume Ruby `#<Class:0x…>`), how binary `default`s look, and how Python targets name conversion classes. `shortClassName()` already handles the `::`, `.` and `#<…>` forms.
 - **Large targets and `OpenC3Api` parsing:** `OpenC3Api` parses responses with `lossless-json` on the main thread, so BigInts survive. That is much slower than `JSON.parse`, so a single 100k-item target response may freeze the UI for longer than 200 ms on a real system. The harness can't show this. If it bites, have the worker fetch `get_all_*` itself (it would need the auth token and a BigInt-safe parse).
-- **Username for the cache key** comes from `window.OpenC3Auth.user().preferred_username` (the same source Script Runner uses). Verify this on Enterprise. Other users' cache entries are purged when the tool opens. There is no hook into COSMOS logout.
+- **Username for the cache key** comes from `window.OpenC3Auth.user().preferred_username` (the same source Script Runner uses). Verify this on Enterprise. Other users' cache entries are purged when the tool opens. COSMOS has no logout hook for tools, so `services/session.js` wipes the cache when a different login opens the tool, and on logout while the tool is open.
 - **Worker:** inlined as a blob URL. If a CSP blocks `blob:` workers, the tool falls back to main-thread search and says so in the status bar.
 - **Search worst cases:** a term in every one of 100k descriptions (for example "sensor" in the stress target) takes about 150 ms in the worker. The UI stays responsive, but it is above the 100 ms target. Queries under 2 characters don't search.
 - **Bundle size:** importing `TopBar` from `@openc3/vue-common/components` pulls in the whole components barrel (about 1.3 MB). This is the same pattern the built-in tools use. A deep import would shrink it if that matters.

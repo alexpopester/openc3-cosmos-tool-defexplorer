@@ -196,12 +196,16 @@ export class SearchEngine {
     this.indexes = new Map() // target -> MiniSearch
   }
 
-  /** Build the index for one target from search docs. Returns the serialized index for caching. */
+  /** Build the index for one target from search docs. */
   build(target, docs) {
     const ms = new MiniSearch(INDEX_OPTIONS)
     ms.addAll(docs)
     this.indexes.set(target, ms)
-    return JSON.stringify(ms)
+  }
+
+  /** The index as JSON, for caching. */
+  serialize(target) {
+    return JSON.stringify(this.indexes.get(target))
   }
 
   /** Restore a target's index from its serialized form. */

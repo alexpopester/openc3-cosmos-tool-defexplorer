@@ -30,7 +30,8 @@ const defs = t('normalizeTarget', () => normalizeTarget('STRESS', raw, 'x'))
 t('structuredClone normalized', () => structuredClone(defs))
 const docs = t('buildDocs', () => buildDocs(defs))
 const eng = new SearchEngine()
-const ser = t('index build + serialize', () => eng.build('STRESS', docs))
+t('index build', () => eng.build('STRESS', docs))
+const ser = t('index serialize', () => eng.serialize('STRESS'))
 console.log(
   'index JSON size MB'.padEnd(34),
   (ser.length / 1e6).toFixed(1).padStart(8),
