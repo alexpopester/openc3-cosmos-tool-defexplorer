@@ -37,21 +37,31 @@ The harness runs the **unchanged** `src/` code. `vite.standalone.config.js` only
 
 ### Build the gem yourself
 
-`openc3.sh cli rake build` doesn't work for this plugin. It runs in a COSMOS container that has no Node, so it stops with `npm run build failed`. If you have Node, pnpm and Ruby, run:
+In the project folder, run this with the path to your COSMOS `openc3.sh`:
+
+```sh
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.3
+```
+
+You don't need Node. COSMOS's container doesn't have it, so this packages the built copy kept in `tools/`.
+
+**After changing `src/`, `package.json`, `pnpm-lock.yaml` or `vite.config.js`**, rebuild `tools/` with Node first. Otherwise the command above stops, so it never packages old code. With Node, pnpm and Ruby:
 
 ```sh
 pnpm install
-rake build VERSION=0.1.3      # runs `pnpm run build`, then `gem build`
+rake build VERSION=0.1.3      # builds tools/ and the gem
 ```
 
-If you only have Docker, run these in the project folder:
+With only Docker:
 
 ```sh
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e CI=1 -v "$PWD":/w -w /w node:24-slim \
   sh -c 'npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 run build'
-docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e VERSION=0.1.3 -v "$PWD":/w -w /w ruby:3.4-slim \
-  gem build openc3-cosmos-tool-defexplorer.gemspec
+/path/to/cosmos/openc3.sh cli rake stamp
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.3
 ```
+
+Then commit `tools/` and `prebuilt.sha256`.
 
 The gem bundles outside code. Its licenses, including the OpenC3 Builder's License, are in `THIRD_PARTY_LICENSES.md`.
 
