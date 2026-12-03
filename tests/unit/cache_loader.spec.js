@@ -284,3 +284,70 @@ describe('DefinitionStore', () => {
     )
   })
 })
+
+describe('when only one half of a target loads', () => {
+  function failing(method, message) {
+    const backend = new MockBackend()
+    const exec = backend.exec.bind(backend)
+    backend.fail = true
+    backend.exec = async (m, p) => {
+      const res = await exec(m, p)
+      if (backend.fail && m === method && p[0] === 'INST')
+        throw new Error(message)
+      return res
+    }
+    return backend
+  }
+
+  it.each([
+    ['get_all_cmds', 'cmd', 'tlm'],
+    ['get_all_tlm', 'tlm', 'cmd'],
+  ])(
+    'a failed %s shows an error, keeps the other half, and is not cached',
+    async (method, missing, kept) => {
+      const backend = failing(method, 'Network Error')
+      const idb = new IDBFactory()
+      const first = await makeStore(backend, { idb })
+      await first.store.init()
+      expect(first.store.state.status.INST).toBe('error')
+      expect(first.store.state.errors.INST).toContain('Network Error')
+      expect(first.store.getTarget('INST')[missing]).toHaveLength(0)
+      expect(first.store.getTarget('INST')[kept].length).toBeGreaterThan(0)
+
+      backend.fail = false
+      const second = await makeStore(backend, { idb })
+      await second.store.init()
+      expect(second.store.state.status.INST).toBe('loaded')
+      expect(second.store.state.status.INST2).toBe('cached')
+      expect(second.store.getTarget('INST')[missing].length).toBeGreaterThan(0)
+    },
+  )
+
+  it('retries on the next recheck even though the stamp is unchanged', async () => {
+    const backend = failing('get_all_cmds', 'Network Error')
+    const { store, clock } = await makeStore(backend)
+    await store.init()
+    backend.fail = false
+    clock.now += RECHECK_INTERVAL_MS + 1
+    expect(await store.recheck()).toBe(true)
+    expect(store.state.status.INST).toBe('loaded')
+    expect(store.state.errors.INST).toBeUndefined()
+    expect(store.getTarget('INST').cmd.length).toBeGreaterThan(0)
+  })
+
+  it('a role limited to one half is not an error, but is not cached', async () => {
+    const backend = failing('get_all_cmds', 'User is not authorized')
+    const idb = new IDBFactory()
+    const { store, clock } = await makeStore(backend, { idb })
+    await store.init()
+    expect(store.state.status.INST).toBe('loaded')
+    // No reload loop while the permission stays the same
+    clock.now += RECHECK_INTERVAL_MS + 1
+    expect(await store.recheck()).toBe(false)
+    // Access granted later: next open fetches the missing half
+    backend.fail = false
+    const second = await makeStore(backend, { idb })
+    await second.store.init()
+    expect(second.store.getTarget('INST').cmd.length).toBeGreaterThan(0)
+  })
+})

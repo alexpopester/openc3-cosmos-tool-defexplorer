@@ -73,6 +73,8 @@ export function paramValueLiteral(param) {
     return quote(pick.name)
   }
   if (def !== undefined && def !== null) return literal(param, def)
+  // COSMOS only accepts a list for an array parameter
+  if (param.arraySize !== undefined) return '[]'
   // REQUIRED with no default: pick a value that is at least in range
   if (NUMERIC.has(param.dataType)) {
     const min = param.minimum

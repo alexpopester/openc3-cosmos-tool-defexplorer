@@ -8,6 +8,10 @@
 import { normalizePacket, targetStamp, itemId } from './defs.js'
 import { slice, SLICE_ITEMS } from './indexBackend.js'
 
+const errorMessage = (e) => String((e && e.message) || e)
+const isDenied = (msg) =>
+  /not authorized|unauthorized|forbidden|permission/i.test(msg)
+
 export const RECHECK_INTERVAL_MS = 60 * 1000
 
 /** Run fn over items with at most `limit` in flight. */
@@ -207,20 +211,22 @@ export class DefinitionStore {
       ])
       if (failures.length === 2) {
         // Enterprise: no cmd_info and no tlm permission on this target -> treat as not visible
-        const msg = String(failures[0].message || failures[0])
+        const msg = errorMessage(failures[0])
         this.targets.delete(name)
         await this.search.remove(name)
-        this.state.status[name] =
-          /not authorized|unauthorized|forbidden|permission/i.test(msg)
-            ? 'denied'
-            : 'error'
+        this.state.status[name] = isDenied(msg) ? 'denied' : 'error'
         this.state.errors[name] = msg
         this._recount()
         return
       }
+      // Only one half loaded. Never cache it: the missing half would look empty
+      // until the stamp changed. A role limited to one half is normal; anything
+      // else is an error, kept without a stamp so the next recheck retries it.
+      const failure = failures.length ? errorMessage(failures[0]) : null
+      const retry = failure !== null && !isDenied(failure)
       const defs = {
         name,
-        stamp,
+        stamp: retry ? null : stamp,
         ignoredParameters,
         cmd: await normalizeChunked(cmd, 'cmd', name),
         tlm: await normalizeChunked(tlm, 'tlm', name),
@@ -235,14 +241,14 @@ export class DefinitionStore {
         }
       }
       this._setTarget(defs)
-      await this.search.commit(name, stamp, { ignoredParameters })
-      this._markLoaded(name, 'loaded')
+      await this.search.commit(name, failure === null ? stamp : null, {
+        ignoredParameters,
+      })
+      this._markLoaded(name, retry ? 'error' : 'loaded')
+      if (retry) this.state.errors[name] = failure
     } catch (e) {
-      const msg = String(e && e.message ? e.message : e)
-      this.state.status[name] =
-        /not authorized|unauthorized|forbidden|permission/i.test(msg)
-          ? 'denied'
-          : 'error'
+      const msg = errorMessage(e)
+      this.state.status[name] = isDenied(msg) ? 'denied' : 'error'
       this.state.errors[name] = msg
     }
   }

@@ -52,6 +52,13 @@ export function shortClassName(name) {
   // Ruby objects serialized with to_s: "#<ExampleLimitsResponse:0x00007f...>"
   const m = s.match(/^#<((?:\w+(?:::|\.))*\w+)/)
   if (m) s = m[1]
+  // Python plugins give the file instead: "openc3/conversions/unix_time_conversion.py"
+  const file = s.match(/(?:^|\/)([^/]+)\.(?:py|rb)$/)
+  if (file)
+    return file[1]
+      .split('_')
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join('')
   const parts = s.split(/::|\./)
   return parts[parts.length - 1]
 }
@@ -215,7 +222,11 @@ export function normalizeItem(raw, packet) {
     item.default = plainValue(raw.default)
     item.required = !!raw.required
   }
-  return compact(item)
+  const { default: def } = item
+  compact(item)
+  // [] and false are real defaults, not missing ones
+  if (def !== undefined) item.default = def
+  return item
 }
 
 /** Bits needed to hold the item, or null if it cannot be known statically. */
