@@ -30,6 +30,24 @@ export async function copyText(text) {
   return ok
 }
 
+/**
+ * COSMOS serves any /tools path ending in ".xyz" as a file, so a link to a
+ * packet or item with a dot in its name would 404. A trailing slash avoids it.
+ */
+export function linkSafePath(path) {
+  return /\.[a-zA-Z0-9]+$/.test(path) ? path + '/' : path
+}
+
+/** Height that fills the window down to the COSMOS footer without page scroll. */
+export function toolHeight({
+  top,
+  viewport,
+  footerTop = viewport,
+  padding = 0,
+}) {
+  return Math.max(400, Math.min(viewport, footerTop) - top - padding)
+}
+
 export function escapeHtml(s) {
   return String(s ?? '')
     .replace(/&/g, '&amp;')

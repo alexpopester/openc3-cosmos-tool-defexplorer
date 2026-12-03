@@ -41,7 +41,12 @@ const Shell = {
         h('div', { id: 'openc3-menu', class: 'harness-menu' }),
         h('span', { class: 'harness-badge' }, 'standalone · mock API'),
       ]),
-      h('div', { id: 'openc3-tool' }, [h(App)]),
+      h('main', { class: 'v-main' }, [
+        h('div', { class: 'v-container' }, [
+          h('div', { id: 'openc3-tool' }, [h(App)]),
+        ]),
+      ]),
+      h('footer', { id: 'footer', class: 'v-footer' }, 'COSMOS footer'),
     ])
   },
 }
@@ -54,6 +59,13 @@ style.textContent = `
   .harness-menu { display:flex; align-items:center; gap:4px; flex:1; }
   .harness-title { font-size:18px; margin-right:12px; }
   .harness-badge { font-size:11px; opacity:.6; }
+  /* Same frame as COSMOS 7.4: padded container, fixed footer over the page */
+  .v-main { padding-bottom:33px; }
+  .v-container { padding:16px !important; max-width:none !important; }
+  #footer { position:fixed; left:0; right:0; bottom:0; height:33px; z-index:1000;
+    background:#1b2733; color:#fff; }
+  /* Unscoped rule that COSMOS's Script Runner leaks into every tool */
+  .item { position:absolute; margin:5px; }
   #openc3-tool .v-application__wrap { min-height: 0 !important; }
 `
 document.head.appendChild(style)

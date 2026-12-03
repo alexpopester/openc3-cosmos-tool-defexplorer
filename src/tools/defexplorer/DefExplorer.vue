@@ -267,7 +267,12 @@ import { DefinitionApi, currentScope, currentUser } from '../../services/api.js'
 import { DefinitionStore } from '../../services/loader.js'
 import { createSearchClient } from '../../services/searchClient.js'
 import { itemId } from '../../services/defs.js'
-import { debounce, copyText } from '../../services/ui.js'
+import {
+  debounce,
+  copyText,
+  linkSafePath,
+  toolHeight,
+} from '../../services/ui.js'
 
 const LEFT_WIDTH_KEY = 'defexplorer.leftWidth'
 const SEARCH_DEBOUNCE_MS = 80
@@ -470,6 +475,11 @@ export default {
     window.addEventListener('keydown', this.onKey)
     window.addEventListener('focus', this.onFocus)
     document.addEventListener('visibilitychange', this.onVisible)
+    // The COSMOS frame (footer, banners) can settle after the tool mounts
+    this.frameObserver = new ResizeObserver(() => this.computeHeight())
+    this.frameObserver.observe(document.body)
+    const footer = document.querySelector('#footer, footer.v-footer')
+    if (footer) this.frameObserver.observe(footer)
     this.$nextTick(() => {
       this.computeHeight()
       this.focusSearch()
@@ -477,6 +487,7 @@ export default {
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.onResize)
+    this.frameObserver.disconnect()
     window.removeEventListener('keydown', this.onKey)
     window.removeEventListener('focus', this.onFocus)
     document.removeEventListener('visibilitychange', this.onVisible)
@@ -505,8 +516,16 @@ export default {
     computeHeight() {
       const el = this.$refs.root
       if (!el) return
-      const top = el.getBoundingClientRect().top
-      this.height = Math.max(400, window.innerHeight - top - 4)
+      const footer = document.querySelector('#footer, footer.v-footer')
+      const container = el.parentElement.closest('.v-container')
+      this.height = toolHeight({
+        top: el.getBoundingClientRect().top + window.scrollY,
+        viewport: window.innerHeight,
+        footerTop: footer ? footer.getBoundingClientRect().top : undefined,
+        padding: container
+          ? parseFloat(getComputedStyle(container).paddingBottom) || 0
+          : 0,
+      })
     },
     loadLeftWidth() {
       try {
@@ -615,7 +634,7 @@ export default {
     },
     linkFor(sel) {
       if (!sel || !sel.target || !sel.packet) return window.location.href
-      const href = this.$router.resolve(this.routeFor(sel)).href
+      const href = linkSafePath(this.$router.resolve(this.routeFor(sel)).href)
       return window.location.origin + href
     },
     routeFor(sel) {
@@ -632,7 +651,9 @@ export default {
         cur.item === sel.item
       )
         return
-      this.$router.push(this.routeFor(sel))
+      this.$router.push(
+        linkSafePath(this.$router.resolve(this.routeFor(sel)).path),
+      )
     },
     selectFromTree(sel) {
       // The center pane shows the packet, so leave search mode
