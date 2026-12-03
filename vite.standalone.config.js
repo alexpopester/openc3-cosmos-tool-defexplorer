@@ -9,11 +9,26 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+// COSMOS's proxy treats any /tools path ending in ".xyz" as a file. Definition
+// links that end that way get a 404, so the harness does the same.
+const cosmosFileRule = {
+  name: 'cosmos-file-rule',
+  configureServer: (s) => void s.middlewares.use(dottedDeepLink404),
+  configurePreviewServer: (s) => void s.middlewares.use(dottedDeepLink404),
+}
+function dottedDeepLink404(req, res, next) {
+  const path = req.url.split('?')[0]
+  if (/^\/tools\/defexplorer\/(cmd|tlm)\/.+\.[a-zA-Z0-9]+$/.test(path)) {
+    res.statusCode = 404
+    res.end('Not found')
+  } else next()
+}
+
 export default defineConfig({
   root: resolve(__dirname, 'dev'),
   base: '/tools/defexplorer/',
   publicDir: false,
-  plugins: [vue()],
+  plugins: [vue(), cosmosFileRule],
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),

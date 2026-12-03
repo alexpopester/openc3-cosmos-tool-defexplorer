@@ -331,3 +331,108 @@ test('no write API is ever called', async ({ page }) => {
   expect(methods.length).toBeGreaterThan(0)
   for (const m of methods) expect(READ_METHODS).toContain(m)
 })
+
+test('links to names containing a dot survive a reload and a new tab', async ({
+  page,
+  context,
+}) => {
+  await open(page)
+  await search(page).fill('INST2 PARAMS.PKT')
+  await page.locator('[data-test=result-0]').click()
+  await expect(page.locator('[data-test=packet-view]')).toContainText(
+    'PARAMS.PKT',
+  )
+  const res = await page.reload()
+  expect(res.status()).toBe(200)
+  await expect(page.locator('[data-test=packet-view]')).toContainText(
+    'PARAMS.PKT',
+  )
+  await page.locator('[data-test=copy-link-packet]').click()
+  const link = await clipboard(page)
+  const tab = await context.newPage()
+  expect((await tab.goto(link)).status()).toBe(200)
+  await expect(tab.locator('[data-test=packet-view]')).toContainText(
+    'PARAMS.PKT',
+  )
+})
+
+test('the status bar stays visible above the COSMOS footer', async ({
+  page,
+}) => {
+  await open(page)
+  for (const height of [900, 700]) {
+    await page.setViewportSize({ width: 1600, height })
+    await expect
+      .poll(async () => {
+        const bar = await page.locator('[data-test=status]').boundingBox()
+        const foot = await page.locator('#footer').boundingBox()
+        return foot.y - (bar.y + bar.height)
+      })
+      .toBeGreaterThanOrEqual(0)
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight,
+      ),
+    ).toBeLessThanOrEqual(0)
+  }
+})
+
+test.describe('in a short window', () => {
+  test.use({ viewport: { width: 1600, height: 620 } })
+
+  const inView = async (page, key) => {
+    const row = treeRow(page, key)
+    if (!(await row.count())) return false
+    const r = await row.boundingBox()
+    const t = await page.locator('[data-test=tree]').boundingBox()
+    return r.y >= t.y && r.y + r.height <= t.y + t.height
+  }
+
+  test('a link scrolls the tree to a packet far down the list', async ({
+    page,
+  }) => {
+    const key = 'i|tlm|INST2|HEALTH_STATUS|TEMP4'
+    await page.goto('tlm/INST2/HEALTH_STATUS/TEMP4')
+    await loaded(page)
+    await expect.poll(() => inView(page, key)).toBe(true)
+    // and again when everything comes from the cache
+    await page.reload()
+    await loaded(page)
+    await expect.poll(() => inView(page, key)).toBe(true)
+    // selecting something else far away scrolls too
+    await search(page).fill('INST ADCS Q2')
+    await page.locator('[data-test=result-0]').click()
+    await expect.poll(() => inView(page, 'i|tlm|INST|ADCS|Q2')).toBe(true)
+  })
+
+  test('the tree does not jump back after the user scrolls', async ({
+    page,
+  }) => {
+    await page.clock.install()
+    await page.goto('tlm/INST2/HEALTH_STATUS/TEMP4')
+    await loaded(page)
+    const scroller = page.locator('[data-test=tree] .v-virtual-scroll')
+    await expect
+      .poll(() => inView(page, 'i|tlm|INST2|HEALTH_STATUS|TEMP4'))
+      .toBe(true)
+    await scroller.hover()
+    await page.mouse.wheel(0, -5000)
+    await expect.poll(() => scroller.evaluate((e) => e.scrollTop)).toBe(0)
+    // a definition update arrives
+    await page.evaluate(() =>
+      window.__defexplorerMock.bumpTarget('INST', () => {}),
+    )
+    await page.clock.fastForward('02:00')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.waitForTimeout(800)
+    expect(await scroller.evaluate((e) => e.scrollTop)).toBe(0)
+  })
+})
+
+test('tree icons sit beside names, not on top of them', async ({ page }) => {
+  await open(page, 'tlm/INST/HEALTH_STATUS/TEMP1')
+  const row = treeRow(page, 'i|tlm|INST|HEALTH_STATUS|TEMP1')
+  const label = await row.getByText('TEMP1', { exact: true }).boundingBox()
+  const icon = await row.locator('.mdi-gauge').boundingBox()
+  expect(icon.x).toBeGreaterThanOrEqual(label.x + label.width)
+})

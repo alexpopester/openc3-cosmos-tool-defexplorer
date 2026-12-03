@@ -500,6 +500,14 @@ function instTlm(T) {
   b.derived('PACKET_TIME', 'Ruby time based on TIMESEC and TIMEUS', unixTime())
   out.push(b.pkt)
 
+  // COSMOS allows dots in names; the Demo's INST2 has this packet
+  if (T === 'INST2') {
+    b = packetBuilder(T, 'PARAMS.PKT', 'Params with a dot in the name')
+    ccsdsTlm(b, 13)
+    b.append('VALUE1', 16, 'UINT', 'Value 1 setting')
+    out.push(b.pkt)
+  }
+
   b = packetBuilder(T, 'IMAGE', 'Packet with image data')
   ccsdsTlm(b, 4)
   b.append('BLOCK', 8000, 'BLOCK', 'Raw Data')

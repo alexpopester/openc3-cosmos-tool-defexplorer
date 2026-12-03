@@ -1,5 +1,11 @@
 <template>
-  <div class="def-tree" data-test="tree">
+  <div
+    class="def-tree"
+    data-test="tree"
+    @wheel.passive="pinned = false"
+    @mousedown="pinned = false"
+    @touchstart.passive="pinned = false"
+  >
     <v-virtual-scroll
       ref="scroller"
       :items="rows"
@@ -45,7 +51,7 @@
             :color="row.iconColor"
             class="mr-1"
           />
-          <span :class="['label', row.type]">{{ row.label }}</span>
+          <span :class="['tree-label', row.type]">{{ row.label }}</span>
           <v-icon
             v-if="row.hazardous"
             size="x-small"
@@ -94,7 +100,8 @@ export default {
   },
   emits: ['select'],
   data() {
-    return { ROW_HEIGHT, expanded: new Set() }
+    // pinned: keep the selection in view until the user scrolls or clicks
+    return { ROW_HEIGHT, expanded: new Set(), pinned: false }
   },
   computed: {
     kinds() {
@@ -177,7 +184,8 @@ export default {
             for (const it of p.items) {
               rows.push({
                 key: 'i|' + itemId(k, name, p.name, it.name),
-                type: it.derived ? 'item derived' : 'item',
+                // prefixed: COSMOS has global rules for .item
+                type: it.derived ? 'tree-item derived' : 'tree-item',
                 depth: depth + 1,
                 label: it.name,
                 kind: k,
@@ -198,9 +206,14 @@ export default {
   watch: {
     selection: {
       handler() {
+        this._revealed = false
         this.revealSelection()
       },
       deep: true,
+    },
+    rows() {
+      // targets loading above the selection move it
+      if (this.pinned) this.scrollToSelection()
     },
     version() {
       // a deep-linked target may only now have loaded
@@ -210,6 +223,9 @@ export default {
   },
   mounted() {
     this.revealSelection()
+  },
+  beforeUnmount() {
+    cancelAnimationFrame(this._scrollFrame)
   },
   methods: {
     toggle(row) {
@@ -243,17 +259,26 @@ export default {
       keys.forEach((k) => e.add(k))
       this.expanded = e
       this._revealed = true
-      this.$nextTick(() => {
+      this.pinned = true
+      this.scrollToSelection()
+    },
+    /**
+     * The list only grows to its new height a few frames after rows change, so
+     * keep trying until the selected row is in view.
+     */
+    scrollToSelection(tries = 30) {
+      cancelAnimationFrame(this._scrollFrame)
+      this._scrollFrame = requestAnimationFrame(() => {
         const idx = this.rows.findIndex((r) => r.key === this.selectedKey)
-        const sc = this.$refs.scroller
-        if (idx < 0 || !sc) return
-        const el = sc.$el
+        const el = this.$refs.scroller?.$el
+        if (idx < 0 || !el || !this.pinned) return
         const top = idx * ROW_HEIGHT
-        if (
-          top < el.scrollTop ||
-          top > el.scrollTop + el.clientHeight - ROW_HEIGHT
-        )
-          sc.scrollToIndex(Math.max(0, idx - 3))
+        const inView = () =>
+          top >= el.scrollTop &&
+          top + ROW_HEIGHT <= el.scrollTop + el.clientHeight
+        if (inView()) return
+        el.scrollTop = Math.max(0, idx - 3) * ROW_HEIGHT
+        if (!inView() && tries > 0) this.scrollToSelection(tries - 1)
       })
     },
   },
@@ -280,7 +305,7 @@ export default {
 .tree-row.selected {
   background: rgba(var(--v-theme-secondary), 0.22);
 }
-.tree-row.is-hidden .label {
+.tree-row.is-hidden .tree-label {
   opacity: 0.55;
   font-style: italic;
 }
@@ -289,17 +314,17 @@ export default {
   width: 18px;
   min-width: 18px;
 }
-.label {
+.tree-label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.label.target {
+.tree-label.target {
   font-weight: 600;
 }
-.label.group {
+.tree-label.group {
   opacity: 0.8;
 }
-.label.derived {
+.tree-label.derived {
   font-style: italic;
 }
 .count {
