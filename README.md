@@ -90,7 +90,7 @@ DefExplorer.vue ──► DefinitionStore (services/loader.js) ──► Definit
 | `src/services/cache.js` | IndexedDB wrapper, memory fallback |
 | `src/services/loader.js` | load orchestration, stamps, rechecks, deep-link fetch |
 | `src/services/snippets.js`, `format.js` | `tlm()`, `wait_check()`, `cmd()` snippets, polynomial equations, display formatting |
-| `tests/unit/` | 82 vitest tests |
+| `tests/unit/` | 92 vitest tests |
 | `tests/e2e/` | Playwright: acceptance criteria and perf |
 | `tests/fixtures/demo.js` | INST / INST2 / EXAMPLE fixtures in `as_json` shape |
 | `tests/stress/` | stress target generator, `bench.js` (node benchmark of each phase) |

@@ -279,3 +279,48 @@ describe('helpers', () => {
     })
   })
 })
+
+describe('values seen on a live COSMOS 7.4.1 install', () => {
+  it('names Python conversions given as file paths', () => {
+    expect(shortClassName('openc3/conversions/unix_time_conversion.py')).toBe(
+      'UnixTimeConversion',
+    )
+    expect(shortClassName('block_conversion.py')).toBe('BlockConversion')
+    // Existing class-name forms are unchanged
+    expect(shortClassName('OpenC3::UnixTimeConversion')).toBe(
+      'UnixTimeConversion',
+    )
+    expect(
+      shortClassName('openc3.conversions.unix_time.UnixTimeConversion'),
+    ).toBe('UnixTimeConversion')
+  })
+
+  it('recognizes a Python polynomial conversion given as a file path', () => {
+    const i = normalizeItem(
+      {
+        name: 'T',
+        data_type: 'UINT',
+        read_conversion: {
+          class: 'openc3/conversions/polynomial_conversion.py',
+          params: [1, 2],
+        },
+      },
+      { kind: 'tlm', target: 'T', name: 'P' },
+    )
+    expect(i.readConversion).toMatchObject({
+      type: 'polynomial',
+      coefficients: [1, 2],
+    })
+  })
+
+  it('keeps falsy and empty parameter defaults', () => {
+    const p = { kind: 'cmd', target: 'T', name: 'P' }
+    for (const value of [[], false, 0, '']) {
+      const i = normalizeItem(
+        { name: 'A', data_type: 'UINT', default: value },
+        p,
+      )
+      expect(i.default).toEqual(value)
+    }
+  })
+})

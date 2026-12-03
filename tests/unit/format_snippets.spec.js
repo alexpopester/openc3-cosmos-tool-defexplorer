@@ -13,7 +13,7 @@ import {
   itemPathSnippet,
   isHazardousCommand,
 } from '@/services/snippets.js'
-import { normalizeTarget } from '@/services/defs.js'
+import { normalizePacket, normalizeTarget } from '@/services/defs.js'
 import { demoTargets } from '../fixtures/demo.js'
 
 const demo = demoTargets()
@@ -149,6 +149,42 @@ describe('command snippets', () => {
     })
     expect(sp).toBe(
       'cmd("INST SETPARAMS with VALUE1 1, VALUE2 1, VALUE3 1, VALUE4 1, VALUE5 1, BIGINT 0")',
+    )
+  })
+})
+
+describe('array parameter snippets', () => {
+  const arycmd = (array) =>
+    normalizePacket(
+      {
+        packet_name: 'ARYCMD',
+        items: [
+          {
+            name: 'ARRAY',
+            data_type: 'UINT',
+            bit_offset: 64,
+            bit_size: 32,
+            array_size: -8,
+            ...array,
+          },
+        ],
+      },
+      'cmd',
+      'INST',
+    )
+  it('copies an empty list default as a list', () => {
+    expect(cmdSnippet(arycmd({ default: [] }))).toBe(
+      'cmd("INST ARYCMD with ARRAY []")',
+    )
+  })
+  it('copies a list when an array has no default', () => {
+    expect(cmdSnippet(arycmd({ required: true, minimum: 1 }))).toBe(
+      'cmd("INST ARYCMD with ARRAY []")',
+    )
+  })
+  it('keeps the values of a non-empty list default', () => {
+    expect(cmdSnippet(arycmd({ default: [1, 2] }))).toBe(
+      'cmd("INST ARYCMD with ARRAY [1, 2]")',
     )
   })
 })
