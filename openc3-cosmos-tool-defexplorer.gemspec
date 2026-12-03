@@ -21,7 +21,7 @@ Gem::Specification.new do |s|
     time = Time.now.strftime("%Y%m%d%H%M%S")
     s.version = '0.0.0' + ".#{time}"
   end
-  s.files = Dir.glob("{targets,lib,public,tools,microservices}/**/*") + %w(Rakefile README.md LICENSE.md plugin.txt)
+  s.files = Dir.glob("{targets,lib,public,tools,microservices}/**/*") + %w(Rakefile README.md LICENSE.md THIRD_PARTY_LICENSES.md plugin.txt)
 
   s.metadata = {
     "source_code_uri" => "https://github.com/alexpopester/openc3-cosmos-tool-defexplorer",

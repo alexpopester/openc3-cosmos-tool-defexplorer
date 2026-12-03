@@ -33,11 +33,27 @@ The harness runs the **unchanged** `src/` code. `vite.standalone.config.js` only
 
 ## Install into COSMOS
 
+**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.1.3.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
+
+### Build the gem yourself
+
+`openc3.sh cli rake build` doesn't work for this plugin. It runs in a COSMOS container that has no Node, so it stops with `npm run build failed`. If you have Node, pnpm and Ruby, run:
+
 ```sh
-rake build VERSION=0.1.0      # runs `pnpm run build`, then `gem build`
+pnpm install
+rake build VERSION=0.1.3      # runs `pnpm run build`, then `gem build`
 ```
 
-Upload `openc3-cosmos-tool-defexplorer-0.1.0.gem` in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
+If you only have Docker, run these in the project folder:
+
+```sh
+docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e CI=1 -v "$PWD":/w -w /w node:24-slim \
+  sh -c 'npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 run build'
+docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e VERSION=0.1.3 -v "$PWD":/w -w /w ruby:3.4-slim \
+  gem build openc3-cosmos-tool-defexplorer.gemspec
+```
+
+The gem bundles outside code. Its licenses, including the OpenC3 Builder's License, are in `THIRD_PARTY_LICENSES.md`.
 
 To develop against a live COSMOS, run `pnpm serve`, which rebuilds on change and serves `tools/defexplorer/main.js` on port 2999. Then point COSMOS at it with its import-map override for `@openc3/tool-defexplorer`, the same flow as the COSMOS custom-tools guide (https://docs.openc3.com/docs/guides/custom-tools).
 
