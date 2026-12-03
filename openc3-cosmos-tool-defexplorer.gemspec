@@ -9,9 +9,9 @@ Gem::Specification.new do |s|
     without opening the target cmd_tlm files.
   EOF
   s.licenses = 'MIT'
-  s.authors = ['Your Team']
-  s.email = ['name@domain.com']
-  s.homepage = 'https://github.com/your-org/openc3-cosmos-tool-defexplorer'
+  s.authors = ['Alex Pope']
+  s.email = ['97473297+alexpopester@users.noreply.github.com']
+  s.homepage = 'https://github.com/alexpopester/openc3-cosmos-tool-defexplorer'
   s.platform = Gem::Platform::RUBY
   s.required_ruby_version = '>= 3.0'
 
@@ -24,7 +24,7 @@ Gem::Specification.new do |s|
   s.files = Dir.glob("{targets,lib,public,tools,microservices}/**/*") + %w(Rakefile README.md LICENSE.md plugin.txt)
 
   s.metadata = {
-    "source_code_uri" => "https://github.com/your-org/openc3-cosmos-tool-defexplorer",
+    "source_code_uri" => "https://github.com/alexpopester/openc3-cosmos-tool-defexplorer",
     "openc3_store_title" => "Definition Explorer",
     "openc3_store_description" => "Browse and search every command and telemetry definition: states, limits, conversions, bit layout, and copy-ready script snippets.",
     "openc3_store_keywords" => "definitions, database, cmd_tlm, search, ICD, tool",
