@@ -10,7 +10,9 @@ Target platform: **COSMOS 7.x** (built and checked against the 7.6 source and th
 
 ## Quick start (laptop)
 
-Prerequisites: Node 20+ and pnpm (`npm i -g pnpm`, or use npm). Ruby is only needed to build the gem.
+Prerequisites: Node 20+ and pnpm (`npm i -g pnpm`, or use npm). The gem is built by COSMOS itself (see "Build the gem yourself"), so you don't need Ruby.
+
+On Nix, `nix develop` gives Node 24, pnpm 10 and a Chromium for the e2e tests (`flake.nix`; it sets `CHROME_PATH`).
 
 ```sh
 pnpm install
@@ -35,24 +37,27 @@ The harness runs the **unchanged** `src/` code. `vite.standalone.config.js` only
 
 ## Install into COSMOS
 
-**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.1.5.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
+**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.1.6.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
 
 ### Build the gem yourself
 
 In the project folder, run this with the path to your COSMOS `openc3.sh`:
 
 ```sh
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.5
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.6
 ```
 
 You don't need Node. COSMOS's container doesn't have it, so this packages the built copy kept in `tools/`.
 
-**After changing `src/`, `package.json`, `pnpm-lock.yaml` or `vite.config.js`**, rebuild `tools/` with Node first. Otherwise the command above stops, so it never packages old code. With Node, pnpm and Ruby:
+**After changing `src/`, `package.json`, `pnpm-lock.yaml` or `vite.config.js`**, rebuild `tools/` with Node first. Otherwise the command above stops, so it never packages old code. Node only builds `tools/`; the gem is still packaged by COSMOS's own Ruby:
 
 ```sh
-pnpm install
-rake build VERSION=0.1.5      # builds tools/ and the gem
+nix develop -c sh -c 'pnpm install --frozen-lockfile && pnpm build'   # or plain pnpm, without Nix
+/path/to/cosmos/openc3.sh cli rake stamp
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.6
 ```
+
+`openc3.sh cli` uses the image tag from your COSMOS `.env` / `.env.local` (`OPENC3_TAG`), so the gem is built by the COSMOS version you run. It needs a terminal; from a script, wrap it: `script -qec "openc3.sh cli rake build VERSION=0.1.6" /dev/null`. `/path/to/cosmos/openc3.sh cli load openc3-cosmos-tool-defexplorer-0.1.6.gem` installs or upgrades it without the Admin Console.
 
 With only Docker:
 
@@ -60,7 +65,7 @@ With only Docker:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e CI=1 -v "$PWD":/w -w /w node:24-slim \
   sh -c 'npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 run build'
 /path/to/cosmos/openc3.sh cli rake stamp
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.5
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.6
 ```
 
 Then commit `tools/` and `prebuilt.sha256`.
@@ -69,22 +74,17 @@ The gem bundles outside code. Its licenses, including the OpenC3 Builder's Licen
 
 To develop against a live COSMOS, run `pnpm serve`, which rebuilds on change and serves `tools/defexplorer/main.js` on port 2999. Then point COSMOS at it with its import-map override for `@openc3/tool-defexplorer`, the same flow as the COSMOS custom-tools guide (https://docs.openc3.com/docs/guides/custom-tools).
 
-## Do this first on a real install
+## Captured COSMOS responses
 
-The fixtures were **built by hand from the COSMOS 7.6 source** (`Packet#as_json`, `PacketItem#as_json`, `Conversion#as_json`). They were not captured from a running system. The design doc says to log a real response first, so do that:
+`tests/fixtures/demo.js` was built by hand from the COSMOS 7.6 source. `tests/fixtures/captured/` holds real responses, so a change in how COSMOS serializes definitions shows up as a failing test (`tests/unit/captured.spec.js`):
 
-1. Open COSMOS in the browser, open DevTools → Console, and run:
-   ```js
-   const call = async (method, params) => (await (await fetch('/openc3-api/api', {
-     method: 'POST',
-     headers: { 'Content-Type': 'application/json-rpc', Authorization: localStorage.openc3Token },
-     body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1, keyword_params: { scope: window.openc3Scope || 'DEFAULT' } }),
-   })).json()).result
-   copy(JSON.stringify({ target: await call('get_target', ['INST']), tlm: await call('get_all_tlm', ['INST']), cmd: await call('get_all_cmds', ['INST']) }))
+1. Generate and install the QUIRKS target (626 packets, about 65,600 items, many awkward definitions): see the header of `tests/quirks/gen_quirks.mjs`.
+2. Capture what the API returns for it, byte for byte (checked against HTTP on 7.4.1):
+   ```sh
+   docker exec -i cosmos-openc3-cosmos-cmd-tlm-api-1 ruby - QUIRKS < tests/quirks/capture.rb \
+     > tests/fixtures/captured/quirks_<version>.json
    ```
-   (Run it soon after the page loads. On Enterprise the token expires quickly.)
-2. Paste the result into `tests/fixtures/captured_INST.json`. Add a test that runs it through `normalizeTarget()` and checks a few fields (copy the patterns in `tests/unit/defs.spec.js`).
-3. If a key differs, fix it in **`src/services/defs.js`**. It is the only file that knows COSMOS key names.
+3. Add the version to `VERSIONS` in `tests/unit/captured.spec.js`. If a key differs, fix it in **`src/services/defs.js`**, the only file that knows COSMOS key names.
 
 ## How it works
 
@@ -100,10 +100,10 @@ DefExplorer.vue ──► DefinitionStore (services/loader.js) ──► Definit
                         └─ DefinitionCache: IndexedDB, key scope|user|target (services/cache.js)
 ```
 
-- **Loading:** `get_target_names`, then per target (4 in parallel) `get_target` for the version stamp (`id` = SHA256 of the target files, plus `updated_at` and `plugin`). If the stamp matches the cache, the target is restored from IndexedDB. Otherwise `get_all_cmds` and `get_all_tlm` run, the definitions are normalized and handed to the worker, which builds the index and writes the cache. The tree shows targets as they arrive.
+- **Loading:** `get_target_names`, then per target (4 in parallel) `get_target` for the version stamp (`id` = SHA256 of the target files, plus `updated_at` and `plugin`). If the stamp matches the cache, the target is restored from IndexedDB. Otherwise `get_all_cmd_names` / `get_all_tlm_names` (hidden packets included) say how big each half is. A half with up to 40 packets comes from one `get_all_cmds` / `get_all_tlm`; a bigger one is fetched with `get_cmd` / `get_tlm` per packet, at most 8 requests in flight across all targets, and each packet is normalized as it arrives. One `get_all_tlm` for a large target is a single response that `OpenC3Api` parses in one long main-thread task; small responses aren't. The definitions are then handed to the worker, which builds the index and writes the cache. The tree shows targets as they arrive.
 - **Rechecks:** on window focus or tab visibility, at most once a minute, every stamp is compared and only changed targets reload. Added and removed targets are picked up too. **Refresh** clears the cache.
 - **Search:** runs in the worker. It does prefix matching on every term, and names are split on `_` (`VOLTAGE` finds `BATT_VOLTAGE`). Fuzzy matching (edit distance 1, terms of 5+ characters) runs only when exact and prefix matching find fewer than 10 hits. A pasted `TARGET PACKET ITEM` is an exact lookup. Ranking is tiered: exact name, then name prefix (shortest first, so `TEMP1` comes before `TEMP1HIGH`), then a name part, then description, units and states. Packets are indexed too.
-- **Read-only:** `DefinitionApi` only exposes `get_target_names`, `get_target`, `get_all_tlm`, `get_all_cmds`, `get_tlm` and `get_cmd`, and throws on anything else. The e2e suite checks that no other method is ever called.
+- **Read-only:** `DefinitionApi` only exposes `get_target_names`, `get_target`, `get_all_tlm`, `get_all_cmds`, `get_tlm`, `get_cmd`, `get_all_tlm_names` and `get_all_cmd_names`, and throws on anything else. The e2e suite checks that no other method is ever called.
 - **Load errors:** click **failed to load: show why** in the status bar, or the red icon in the tree. `services/problems.js` turns each failure into a reason, the failed step, the time taken, the packet or item if known, and the raw error, which can be copied.
 - **Deep links:** `/tools/defexplorer/<cmd|tlm>/<TARGET>/<PACKET>/<ITEM>`. If the target hasn't loaded yet, the packet is fetched directly with `get_tlm` or `get_cmd`.
 
@@ -119,10 +119,12 @@ DefExplorer.vue ──► DefinitionStore (services/loader.js) ──► Definit
 | `src/services/cache.js` | IndexedDB wrapper, memory fallback |
 | `src/services/loader.js` | load orchestration, stamps, rechecks, deep-link fetch |
 | `src/services/snippets.js`, `format.js` | `tlm()`, `wait_check()`, `cmd()` snippets, polynomial equations, display formatting |
-| `tests/unit/` | 127 vitest tests |
+| `tests/unit/` | 157 vitest tests |
 | `tests/e2e/` | Playwright: acceptance criteria and perf |
 | `tests/fixtures/demo.js` | INST / INST2 / EXAMPLE fixtures in `as_json` shape |
 | `tests/stress/` | stress target generator, `bench.js` (node benchmark of each phase) |
+| `tests/quirks/` | QUIRKS plugin generator (a large, awkward target for a real COSMOS) and `capture.rb` |
+| `tests/fixtures/captured/` | real COSMOS API responses for QUIRKS, per COSMOS version |
 
 ## Phase 1 acceptance criteria: status
 
@@ -133,7 +135,7 @@ All of these were checked against the **standalone harness with the mock API**. 
 | Every target, packet and item in the Demo appears in the tree (cmd and tlm) | ✅ e2e, against the hand-built Demo fixtures ⚠ |
 | `TEMP` returns every TEMP item in INST and INST2, names ranked above description-only matches | ✅ unit + e2e |
 | Detail pane shows states, every limits set and the polynomial equation | ✅ e2e ⚠ compare against your real `.txt` |
-| Copied `cmd()` / `tlm()` snippets run unchanged in Script Runner | ✅ snippet format unit-tested ⚠ **not yet run in Script Runner** |
+| Copied `cmd()` / `tlm()` snippets run unchanged in Script Runner | ✅ run in Script Runner on COSMOS 7.4.1 for every QUIRKS command (through `build_cmd`, which parses the same string as `cmd()` but sends nothing) and for awkward item names ⚠ `build_cmd` itself can't return a command with a binary (`BLOCK`) value on 7.4.1: a COSMOS limitation, `cmd()` parses the same string |
 | A deep link opened in a new tab lands on the same item | ✅ e2e (including names like `P</5\|\>`) |
 | A plugin update refreshes that target within a minute of window focus | ✅ e2e (with a simulated stamp change) |
 | Stress: tree < 2 s, index < 5 s, search < 100 ms, no UI freeze > 200 ms | ✅ in the harness (see numbers below) ❌ **with the real COSMOS client**: first tree 3.9 s and a 1.0 s UI freeze (see Known gaps) |
@@ -144,11 +146,14 @@ All of these were checked against the **standalone harness with the mock API**. 
 
 ## Known gaps and risks
 
-- **Fixtures are not captured data** (see "Do this first"). In particular, check how `limits.response` serializes (the fixtures assume Ruby `#<Class:0x…>`), how binary `default`s look, and how Python targets name conversion classes. `shortClassName()` already handles the `::`, `.` and `#<…>` forms.
-- **Known issue: the page freezes while a very large target is fetched.** `OpenC3Api` parses each response with `lossless-json` on the main thread, in one step the tool can't split up. Measured on COSMOS 7.4.1 with its real API client and one mocked 100,000-item target (about 38 MB of JSON): first tree 3.9 s (target 2 s), full load 3.9 s, longest freeze 1.0 s (limit 200 ms). Searches took 27–61 ms. The page works normally afterwards, and reopening from the cache skips this parse. A real 4,406-item, 15-target install loaded in about 0.6 s. The harness can't show this because it mocks `OpenC3Api`.
+- **Captured data covers a Ruby target on COSMOS Core 7.4.1 only** (see "Captured COSMOS responses"). Python targets, which name conversion classes differently, and Enterprise are not captured yet. `shortClassName()` already handles the `::`, `.` and `#<…>` forms.
+- **Large targets (was: the page freezes while a very large target is fetched).** `OpenC3Api` parses each response with `lossless-json` on the main thread, in one step the tool can't split up. Measured on COSMOS 7.4.1 with its real API client and one mocked 100,000-item target (about 38 MB of JSON): first tree 3.9 s (target 2 s), full load 3.9 s, longest freeze 1.0 s (limit 200 ms). Searches took 27–61 ms. The page works normally afterwards, and reopening from the cache skips this parse. A real 4,406-item, 15-target install loaded in about 0.6 s. The harness can't show this because it mocks `OpenC3Api`.
   - **Decision (2026-12-03): leave it for now.** Having the worker fetch and parse `get_all_*` would bypass the shared client the design calls for. The tool would then have to handle login tokens, errors and BigInt-safe parsing itself, and COSMOS updates could break it.
   - **Revisit if** someone needs a target far larger than that install's, and raise it with OpenC3 before phase 2. Measure any worker fix: passing the parsed data back to the page can also freeze it.
-- **Username for the cache key** comes from `window.OpenC3Auth.user().preferred_username` (the same source Script Runner uses). Verify this on Enterprise. Other users' cache entries are purged when the tool opens. COSMOS has no logout hook for tools, so `services/session.js` wipes the cache when a different login opens the tool, and on logout while the tool is open.
+  - **2026-12-05: big halves are now fetched packet by packet** through the same `OpenC3Api` client (see Loading), which keeps every response small. Measured on COSMOS 7.4.1 with a real 626-packet, 65,600-item target (`QUIRKS`, 21 MB from `get_all_tlm`) plus 11 smaller targets, cold load in Chrome: before 7.9–8.0 s with a 1.2 s freeze; after 4.6–6.4 s, longest task 134–146 ms. For that target `get_all_tlm` took 2.6–3.3 s on the server, the same packets with 8 `get_tlm` in flight 1.2–1.8 s.
+  - **Trade-off:** every packet costs a round trip. Over plain HTTP the browser opens at most 6 connections to COSMOS, so on a high-latency link a 500-packet half can take longer than one `get_all_tlm`. The harness models this with 40 ms per call: its 500-packet STRESS target now loads in 5.1 s instead of 3.7 s (the e2e perf budget is 5 s), but the freeze `OpenC3Api` would add (844 ms there) is gone. `PER_PACKET_MIN` and `PACKET_REQUESTS` in `services/loader.js` set the behaviour.
+- **Username for the cache key** comes from `OpenC3Auth.user().preferred_username` (the same source Script Runner uses). COSMOS's `auth.js` declares `OpenC3Auth` with `let`, so it is not `window.OpenC3Auth`; before 0.1.6 the tool read `window.OpenC3Auth` and always used `anonymous`. Verify the username on Enterprise. Other users' cache entries are purged when the tool opens.
+- **Logout wipes the cache.** COSMOS has no logout hook for tools. While the tool is open it wraps `OpenC3Auth.clearTokens()` (called by logout and when a session expires) to delete the cache first, and also deletes it on `pagehide` once the token is gone; a logout in another tab clears it through the `storage` event. A different login opening the tool also wipes it (`services/session.js`). The cache only holds IndexedDB open while it reads or writes, so nothing blocks that delete. Verify on Enterprise, whose login flow differs.
 - **Worker:** inlined as a blob URL. If a CSP blocks `blob:` workers, the tool falls back to main-thread search and says so in the status bar.
 - **Search worst cases:** a term in every one of 100k descriptions (for example "sensor" in the stress target) takes about 150 ms in the worker. The UI stays responsive, but it is above the 100 ms target. Queries under 2 characters don't search.
 - **Bundle size:** importing `TopBar` from `@openc3/vue-common/components` pulls in the whole components barrel (about 1.3 MB). This is the same pattern the built-in tools use. A deep import would shrink it if that matters.
@@ -161,4 +166,5 @@ All of these were checked against the **standalone harness with the mock API**. 
 - `wait_check()` uses the first state (`== 'CONNECTED'`) for items with states, and `== ''` for strings. Otherwise it uses `> 0` as the design specifies.
 - `cmd()` snippets leave out ID parameters and the target's `IGNORE_PARAMETER`s (CCSDS headers and the like), but always include `REQUIRED` ones. This matches what Command Sender shows.
 - Clicking a packet in the tree or a packet search result leaves search mode, because the center pane shows the packet.
-- With an empty search box, any active filter lists everything that matches it ("show me all hazardous commands").
+- With an empty search box, any active filter lists everything that matches it ("show me all hazardous commands"), in tree order.
+- Items are always in COSMOS's own order (`Packet#as_json`: by bit offset, items placed from the end after the rest, derived items last), the same as the tree and Packet Viewer. Sorting the packet table by Offset sorts by that layout order, and a column sort is cleared when another packet opens.

@@ -81,7 +81,14 @@
             <th>Bit size</th>
             <td>
               {{ item.bitSize }}
-              <span v-if="item.bitSize <= 0" class="note"
+              <span
+                v-if="item.variableBitSize && item.arraySize === undefined"
+                class="note"
+                >(set by {{ item.variableBitSize.lengthItem }})</span
+              >
+              <span
+                v-else-if="item.bitSize <= 0 && !item.variableBitSize"
+                class="note"
                 >(fills remainder of packet)</span
               >
             </td>
@@ -115,7 +122,10 @@
           </tr>
           <tr v-if="item.variableBitSize">
             <th>Variable size</th>
-            <td class="mono">{{ JSON.stringify(item.variableBitSize) }}</td>
+            <td>
+              <span class="mono">{{ variableSize }}</span>
+              <span class="note">(read at run time)</span>
+            </td>
           </tr>
           <tr v-if="item.parentItem">
             <th>Parent item</th>
@@ -323,6 +333,7 @@ import {
   segmentedEquations,
   fmtValue,
   fmtEndianness,
+  fmtVariableSize,
 } from '../services/format.js'
 import { tlmSnippet, waitCheckSnippet } from '../services/snippets.js'
 
@@ -361,8 +372,13 @@ export default {
     isNumeric() {
       return ['INT', 'UINT', 'FLOAT'].includes(this.item.dataType)
     },
+    variableSize() {
+      return fmtVariableSize(this.item.variableBitSize)
+    },
     arrayElements() {
-      const { arraySize, bitSize } = this.item
+      const { arraySize, bitSize, variableBitSize } = this.item
+      if (variableBitSize)
+        return `(length set by ${variableBitSize.lengthItem})`
       if (arraySize <= 0) return '(fills remainder of packet)'
       if (bitSize > 0)
         return `(${arraySize / bitSize} × ${bitSize}-bit elements)`

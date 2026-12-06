@@ -11,6 +11,41 @@ import { describeProblem, errorMessage, isDenied } from './problems.js'
 
 export const RECHECK_INTERVAL_MS = 60 * 1000
 
+/**
+ * Halves (commands or telemetry) with more packets than this are fetched one
+ * packet at a time. One get_all_tlm for a 400-packet, 55k-item target is a
+ * 21 MB response that OpenC3Api parses in a single 1.2 s main-thread task;
+ * per-packet responses are small, arrive in parallel, and are normalized as
+ * they come in. Measured against COSMOS 7.4.1: 3.3 s for get_all_tlm versus
+ * 1.8 s for the same packets with 8 requests in flight.
+ */
+export const PER_PACKET_MIN = 40
+/** Per-packet requests in flight across all targets (16 was slower than 8). */
+export const PACKET_REQUESTS = 8
+
+/** At most `limit` calls of run() in flight at once. */
+export function limiter(limit) {
+  let active = 0
+  const waiting = []
+  const next = () => {
+    if (active >= limit || !waiting.length) return
+    active++
+    const { fn, resolve, reject } = waiting.shift()
+    Promise.resolve()
+      .then(fn)
+      .then(resolve, reject)
+      .finally(() => {
+        active--
+        next()
+      })
+  }
+  return (fn) =>
+    new Promise((resolve, reject) => {
+      waiting.push({ fn, resolve, reject })
+      next()
+    })
+}
+
 /** Run fn over items with at most `limit` in flight. */
 export async function pool(items, limit, fn) {
   const queue = [...items]
@@ -76,6 +111,8 @@ export class DefinitionStore {
     useIndexedDB = true,
     session = { changed: false, remember() {} },
     concurrency = 4,
+    packetRequests = PACKET_REQUESTS,
+    perPacketMin = PER_PACKET_MIN,
     reactive = (x) => x,
     markRaw = (x) => x,
     now = () => Date.now(),
@@ -88,6 +125,8 @@ export class DefinitionStore {
     this.session = session
     this.saved = Promise.resolve()
     this.concurrency = concurrency
+    this.packetSlot = limiter(packetRequests)
+    this.perPacketMin = perPacketMin
     this.markRaw = markRaw
     this.now = now
     this.targets = new Map() // name -> normalized target (raw, non-reactive)
@@ -255,10 +294,13 @@ export class DefinitionStore {
         failures.push(describeProblem({ step, error, ms }))
         return []
       }
-      const [cmd, tlm] = await Promise.all([
-        this.api.getAllCmds(name).catch(failed('cmd')),
-        this.api.getAllTlm(name).catch(failed('tlm')),
-      ])
+      // Definitions that can't be read fail the whole target; a failed request only its half
+      const fetchKind = (kind) =>
+        this._fetchKind(name, kind).catch((e) => {
+          if (e.step === 'read') throw e
+          return failed(kind)(e)
+        })
+      const [cmd, tlm] = await Promise.all([fetchKind('cmd'), fetchKind('tlm')])
       // A role limited to one half is normal, so only other failures count
       const problems = failures.filter((f) => !isDenied(f.message))
       if (failures.length === 2) {
@@ -278,14 +320,12 @@ export class DefinitionStore {
       // until the stamp changed. A role limited to one half is normal; anything
       // else is an error, kept without a stamp so the next recheck retries it.
       const retry = problems.length > 0
-      step = 'read'
-      began = performance.now()
       const defs = {
         name,
         stamp: retry ? null : stamp,
         ignoredParameters,
-        cmd: await normalizeChunked(cmd, 'cmd', name),
-        tlm: await normalizeChunked(tlm, 'tlm', name),
+        cmd,
+        tlm,
       }
       step = 'index'
       began = performance.now()
@@ -312,9 +352,69 @@ export class DefinitionStore {
         delete this.state.problems[name]
       } else {
         const ms = performance.now() - began
-        this._fail(name, [describeProblem({ step, error: e, ms })])
+        this._fail(name, [
+          describeProblem({ step: e.step || step, error: e, ms }),
+        ])
       }
     }
+  }
+
+  /**
+   * One half (commands or telemetry) of a target, normalized. Small halves
+   * come from one get_all_* call; big ones packet by packet (PER_PACKET_MIN).
+   * Errors from definitions that can't be read have step 'read'.
+   */
+  async _fetchKind(target, kind) {
+    let names = null
+    try {
+      names = await this.api.getPacketNames(target, kind)
+    } catch {
+      // get_all_* below reports the real problem (or works on an older COSMOS)
+    }
+    if (!Array.isArray(names) || names.length <= this.perPacketMin) {
+      // Also when names is []: COSMOS returns [] instead of raising for some errors
+      const raws = await (kind === 'cmd'
+        ? this.api.getAllCmds(target)
+        : this.api.getAllTlm(target))
+      try {
+        return await normalizeChunked(raws, kind, target)
+      } catch (e) {
+        e.step = 'read'
+        throw e
+      }
+    }
+    const out = new Array(names.length)
+    let failed = false
+    await Promise.all(
+      names.map((packet, i) =>
+        this.packetSlot(async () => {
+          if (failed) return
+          let raw
+          try {
+            raw = await (kind === 'cmd'
+              ? this.api.getCmd(target, packet)
+              : this.api.getTlm(target, packet))
+          } catch (e) {
+            // Removed since the names were listed: the stamp recheck reloads the target
+            if (/Packet '.*' does not exist/i.test(errorMessage(e))) return
+            failed = true
+            e.where = e.where || `${kind} ${target} ${packet}`
+            e.request = kind === 'cmd' ? 'get_cmd' : 'get_tlm'
+            throw e
+          }
+          if (!raw) return
+          try {
+            out[i] = normalizePacket(raw, kind, target)
+          } catch (e) {
+            failed = true
+            e.where = locate(raw, kind, target)
+            e.step = 'read'
+            throw e
+          }
+        }),
+      ),
+    )
+    return out.filter(Boolean)
   }
 
   /** Load one failed target again. */
