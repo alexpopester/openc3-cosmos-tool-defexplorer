@@ -37,14 +37,14 @@ The harness runs the **unchanged** `src/` code. `vite.standalone.config.js` only
 
 ## Install into COSMOS
 
-**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.1.6.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
+**Easiest: use the ready-made gem.** Download `openc3-cosmos-tool-defexplorer-0.2.0.gem` from the [Releases page](https://github.com/alexpopester/openc3-cosmos-tool-defexplorer/releases) and upload it in **Admin Console → Plugins**. The tool appears in the nav as **Definition Explorer** at `/tools/defexplorer`.
 
 ### Build the gem yourself
 
 In the project folder, run this with the path to your COSMOS `openc3.sh`:
 
 ```sh
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.6
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.2.0
 ```
 
 You don't need Node. COSMOS's container doesn't have it, so this packages the built copy kept in `tools/`.
@@ -54,10 +54,10 @@ You don't need Node. COSMOS's container doesn't have it, so this packages the bu
 ```sh
 nix develop -c sh -c 'pnpm install --frozen-lockfile && pnpm build'   # or plain pnpm, without Nix
 /path/to/cosmos/openc3.sh cli rake stamp
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.6
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.2.0
 ```
 
-`openc3.sh cli` uses the image tag from your COSMOS `.env` / `.env.local` (`OPENC3_TAG`), so the gem is built by the COSMOS version you run. It needs a terminal; from a script, wrap it: `script -qec "openc3.sh cli rake build VERSION=0.1.6" /dev/null`. `/path/to/cosmos/openc3.sh cli load openc3-cosmos-tool-defexplorer-0.1.6.gem` installs or upgrades it without the Admin Console.
+`openc3.sh cli` uses the image tag from your COSMOS `.env` / `.env.local` (`OPENC3_TAG`), so the gem is built by the COSMOS version you run. It needs a terminal; from a script, wrap it: `script -qec "openc3.sh cli rake build VERSION=0.2.0" /dev/null`. `/path/to/cosmos/openc3.sh cli load openc3-cosmos-tool-defexplorer-0.2.0.gem` installs or upgrades it without the Admin Console.
 
 With only Docker:
 
@@ -65,7 +65,7 @@ With only Docker:
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e CI=1 -v "$PWD":/w -w /w node:24-slim \
   sh -c 'npx -y pnpm@10 install --frozen-lockfile && npx -y pnpm@10 run build'
 /path/to/cosmos/openc3.sh cli rake stamp
-/path/to/cosmos/openc3.sh cli rake build VERSION=0.1.6
+/path/to/cosmos/openc3.sh cli rake build VERSION=0.2.0
 ```
 
 Then commit `tools/` and `prebuilt.sha256`.
@@ -159,7 +159,7 @@ All of these were checked against the **standalone harness with the mock API**. 
   - **Decision (2026-12-03): leave it for now.** Having the worker fetch and parse `get_all_*` would bypass the shared client the design calls for. The tool would then have to handle login tokens, errors and BigInt-safe parsing itself, and COSMOS updates could break it.
   - **Revisit if** someone needs a target far larger than that install's, and raise it with OpenC3 before phase 2. Measure any worker fix: passing the parsed data back to the page can also freeze it.
   - **2026-12-05: big halves are now fetched packet by packet** through the same `OpenC3Api` client (see Loading), which keeps every response small. Measured on COSMOS 7.4.1 with a real 626-packet, 65,600-item target (`QUIRKS`, 21 MB from `get_all_tlm`) plus 11 smaller targets, cold load in Chrome: before 7.9–8.0 s with a 1.2 s freeze; after 4.6–6.4 s, longest task 134–146 ms. For that target `get_all_tlm` took 2.6–3.3 s on the server, the same packets with 8 `get_tlm` in flight 1.2–1.8 s.
-  - **Trade-off:** every packet costs a round trip. Over plain HTTP the browser opens at most 6 connections to COSMOS, so on a high-latency link a 500-packet half can take longer than one `get_all_tlm`. The harness models this with 40 ms per call: its 500-packet STRESS target now loads in 5.1 s instead of 3.7 s (the e2e perf budget is 5 s), but the freeze `OpenC3Api` would add (844 ms there) is gone. `PER_PACKET_MIN` and `PACKET_REQUESTS` in `services/loader.js` set the behaviour. The harness timings depend on the machine: with COSMOS 7.6 running on the same laptop, 0.1.6 took 6.2 s and 0.2.0 6.4–6.7 s (the definition checks add about 0.3 s, run in slices), so the 6 s total budget can fail for reasons outside the tool; the freeze limits held in every run.
+  - **Trade-off:** every packet costs a round trip. Over plain HTTP the browser opens at most 6 connections to COSMOS, so on a high-latency link a 500-packet half can take longer than one `get_all_tlm`. The harness models this with 40 ms per call: its 500-packet STRESS target now loads in 5.1 s instead of 3.7 s, but the freeze `OpenC3Api` would add (844 ms there) is gone. `PER_PACKET_MIN` and `PACKET_REQUESTS` in `services/loader.js` set the behaviour. The harness timings depend on the machine: with COSMOS 7.6 running on the same laptop, 0.1.6 took 6.2 s and 0.2.0 6.4–6.7 s (the definition checks add about 0.3 s, run in slices), so the 6 s total budget can fail for reasons outside the tool; the freeze limits held in every run.
 - **Username for the cache key** comes from `OpenC3Auth.user().preferred_username` (the same source Script Runner uses). COSMOS's `auth.js` declares `OpenC3Auth` with `let`, so it is not `window.OpenC3Auth`; before 0.1.6 the tool read `window.OpenC3Auth` and always used `anonymous`. Verify the username on Enterprise. Other users' cache entries are purged when the tool opens.
 - **Logout wipes the cache.** COSMOS has no logout hook for tools. While the tool is open it wraps `OpenC3Auth.clearTokens()` (called by logout and when a session expires) to delete the cache first, and also deletes it on `pagehide` once the token is gone; a logout in another tab clears it through the `storage` event. A different login opening the tool also wipes it (`services/session.js`). The cache only holds IndexedDB open while it reads or writes, so nothing blocks that delete. Verify on Enterprise, whose login flow differs.
 - **Worker:** inlined as a blob URL. If a CSP blocks `blob:` workers, the tool falls back to main-thread search and says so in the status bar.
