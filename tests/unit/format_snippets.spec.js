@@ -5,9 +5,11 @@ import {
   fmtValue,
   fmtTypeSize,
   fmtPacketSize,
+  fmtVariableSize,
 } from '@/services/format.js'
 import {
   tlmSnippet,
+  scriptString,
   waitCheckSnippet,
   cmdSnippet,
   itemPathSnippet,
@@ -53,6 +55,9 @@ describe('format helpers', () => {
   it('formats values', () => {
     expect(fmtValue(null)).toBe('nil')
     expect(fmtValue({ binary: '0xDEAD' })).toBe('0xDEAD')
+    expect(fmtValue({ json_class: 'Rational', raw: '1/3' })).toBe(
+      '{"json_class":"Rational","raw":"1/3"}',
+    )
     expect(fmtValue([1, 2])).toBe('[1, 2]')
   })
   it('formats type and size including arrays and derived', () => {
@@ -186,5 +191,69 @@ describe('array parameter snippets', () => {
     expect(cmdSnippet(arycmd({ default: [1, 2] }))).toBe(
       'cmd("INST ARYCMD with ARRAY [1, 2]")',
     )
+  })
+})
+
+describe('VARIABLE_BIT_SIZE items (QUIRKS VARSIZE, COSMOS 7.4.1)', () => {
+  const raw = {
+    target_name: 'QUIRKS',
+    packet_name: 'VARSIZE',
+    items: [
+      { name: 'LEN1', bit_offset: 0, bit_size: 16, data_type: 'UINT' },
+      {
+        name: 'DATA1',
+        bit_offset: 16,
+        bit_size: 0,
+        data_type: 'BLOCK',
+        variable_bit_size: {
+          length_bits_per_count: 8,
+          length_value_bit_offset: 0,
+          length_item_name: 'LEN1',
+        },
+      },
+      {
+        name: 'ARR',
+        bit_offset: 48,
+        bit_size: 8,
+        array_size: 0,
+        data_type: 'UINT',
+        variable_bit_size: {
+          length_bits_per_count: 1,
+          length_value_bit_offset: 16,
+          length_item_name: 'ARR_LEN',
+        },
+      },
+    ],
+  }
+  const [, data, arr] = normalizePacket(raw, 'tlm', 'QUIRKS').items
+
+  it('normalizes the COSMOS hash', () => {
+    expect(data.variableBitSize).toEqual({
+      lengthItem: 'LEN1',
+      bitsPerCount: 8,
+      offsetBits: 0,
+    })
+  })
+
+  it('names the length item instead of "fills the packet"', () => {
+    expect(fmtTypeSize(data)).toBe('BLOCK (LEN1)')
+    expect(fmtTypeSize(arr)).toBe('UINT 8[ARR_LEN]')
+    expect(fmtVariableSize(data.variableBitSize)).toBe('LEN1 × 8 bits')
+    expect(fmtVariableSize(arr.variableBitSize)).toBe(
+      'ARR_LEN × 1 bit + 16 bits',
+    )
+  })
+})
+
+describe('snippet string escaping (checked in Script Runner, COSMOS 7.4.1)', () => {
+  it('escapes backslashes and double quotes the same way for Ruby and Python', () => {
+    expect(scriptString('P</5|\\>')).toBe('"P</5|\\\\>"')
+    expect(scriptString('say "hi"')).toBe('"say \\"hi\\""')
+  })
+
+  it('names an item with a backslash so COSMOS finds it', () => {
+    const item = { target: 'QUIRKS', packet: 'TEXT', name: 'P</5|\\>' }
+    // tlm("QUIRKS TEXT P</5|\>") asked COSMOS for 'P</5|>' and failed
+    expect(tlmSnippet(item)).toBe('tlm("QUIRKS TEXT P</5|\\\\>")')
   })
 })

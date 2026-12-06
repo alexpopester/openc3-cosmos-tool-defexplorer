@@ -21,6 +21,9 @@ export function plainValue(v) {
   if (typeof v === 'bigint') return v.toString()
   if (Array.isArray(v)) return v.map(plainValue)
   if (typeof v === 'object') {
+    // Ruby Infinity, -Infinity and NaN (e.g. MIN/MAX of POS_INFINITY) serialize as
+    // {"json_class":"Float","raw":"-Infinity"}. Kept as text so JSON can hold them.
+    if (v.json_class === 'Float' && typeof v.raw === 'string') return v.raw
     // Ruby binary strings serialize as {"json_class":"String","raw":[...bytes]}
     if (
       Array.isArray(v.raw) &&
@@ -195,6 +198,19 @@ function normalizeLimits(raw) {
   }
 }
 
+/**
+ * VARIABLE_BIT_SIZE: the item's size in bits is
+ * lengthItem's value × bitsPerCount + offsetBits (Structure#recalculate_bit_offsets).
+ */
+function normalizeVariableBitSize(raw) {
+  if (!raw || typeof raw !== 'object') return undefined
+  return {
+    lengthItem: textValue(raw.length_item_name),
+    bitsPerCount: num(raw.length_bits_per_count) ?? 8,
+    offsetBits: num(raw.length_value_bit_offset) ?? 0,
+  }
+}
+
 /** Drop undefined / false / empty-array keys so 100k items stay small in memory and cache. */
 function compact(obj) {
   for (const k of Object.keys(obj)) {
@@ -220,9 +236,7 @@ export function normalizeItem(raw, packet) {
     bitSize: num(raw.bit_size) ?? 0,
     dataType,
     arraySize: num(raw.array_size),
-    variableBitSize: raw.variable_bit_size
-      ? plainValue(raw.variable_bit_size)
-      : undefined,
+    variableBitSize: normalizeVariableBitSize(raw.variable_bit_size),
     endianness: raw.endianness || undefined,
     overflow: raw.overflow || undefined,
     overlap: !!raw.overlap,

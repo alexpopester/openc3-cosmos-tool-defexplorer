@@ -247,6 +247,28 @@ describe('helpers', () => {
     expect(targetStamp(null)).toBeNull()
   })
 
+  it('plainValue unwraps Ruby Infinity and NaN (COSMOS 7.4.1 get_cmd)', () => {
+    const raw = {
+      target_name: 'QUIRKS',
+      packet_name: 'LIMITS_MINMAX',
+      items: [
+        {
+          name: 'F64',
+          bit_offset: 128,
+          bit_size: 64,
+          data_type: 'FLOAT',
+          default: -0.0,
+          minimum: { json_class: 'Float', raw: '-Infinity' },
+          maximum: { json_class: 'Float', raw: 'Infinity' },
+        },
+      ],
+    }
+    const [it] = normalizePacket(raw, 'cmd', 'QUIRKS').items
+    expect(it.minimum).toBe('-Infinity')
+    expect(it.maximum).toBe('Infinity')
+    expect(plainValue({ json_class: 'Float', raw: 'NaN' })).toBe('NaN')
+  })
+
   it('plainValue converts nested bigint', () => {
     expect(plainValue({ a: [1n, 2] })).toEqual({ a: ['1', 2] })
   })

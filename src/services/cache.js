@@ -10,7 +10,7 @@
 const DB_NAME = 'openc3-defexplorer'
 const STORE = 'targets'
 // Bump when the normalized model or index options change so old caches are ignored.
-export const CACHE_VERSION = 3
+export const CACHE_VERSION = 4
 
 export function cacheKey(scope, user, target) {
   return `${scope || 'DEFAULT'}|${user || 'anonymous'}|${target}`
@@ -42,27 +42,87 @@ function req(r) {
 }
 
 class IdbBackend {
-  constructor(db) {
-    this.db = db
+  constructor(db, idb) {
+    this.idb = idb
+    this.db = null
+    this.opening = null
+    this.active = 0
+    this.gone = false
+    this._attach(db)
+    this._closeIfIdle()
   }
-  _store(mode) {
-    return this.db.transaction(STORE, mode).objectStore(STORE)
+  /**
+   * The database is only open while an operation runs: logout deletes it while
+   * the page unloads, and an open connection (the worker would keep one) blocks
+   * that delete until the page is gone, so the definitions would stay behind.
+   * Once another page deletes or upgrades it, this cache stops using it, so a
+   * save still in flight can't write the definitions back after a logout.
+   */
+  _attach(db) {
+    this.db = db
+    db.onversionchange = () => {
+      this.gone = true
+      db.close()
+      if (this.db === db) this.db = null
+    }
+    return db
+  }
+  _open() {
+    if (this.db) return Promise.resolve(this.db)
+    if (!this.opening)
+      this.opening = openIdb(this.idb, { create: false })
+        .then((db) => this._attach(db))
+        .catch((e) => {
+          if (e instanceof DatabaseDeleted) this.gone = true
+          throw e
+        })
+        .finally(() => {
+          this.opening = null
+        })
+    return this.opening
+  }
+  _closeIfIdle() {
+    if (this.active === 0 && this.db) {
+      this.db.close()
+      this.db = null
+    }
+  }
+  async _run(mode, op, whenGone) {
+    if (this.gone) return whenGone
+    this.active++
+    try {
+      const db = await this._open()
+      if (this.gone) return whenGone
+      return await req(op(db.transaction(STORE, mode).objectStore(STORE)))
+    } catch (e) {
+      if (this.gone) return whenGone
+      throw e
+    } finally {
+      this.active--
+      this._closeIfIdle()
+    }
   }
   get(key) {
-    return req(this._store('readonly').get(key))
+    return this._run('readonly', (s) => s.get(key), undefined)
   }
   put(rec) {
-    return req(this._store('readwrite').put(rec))
+    return this._run('readwrite', (s) => s.put(rec), undefined)
   }
   delete(key) {
-    return req(this._store('readwrite').delete(key))
+    return this._run('readwrite', (s) => s.delete(key), undefined)
   }
   keys() {
-    return req(this._store('readonly').getAllKeys())
+    return this._run('readonly', (s) => s.getAllKeys(), [])
   }
 }
 
-function openIdb(idb) {
+class DatabaseDeleted extends Error {}
+
+/**
+ * @param create  false when reopening: the database only goes missing when a
+ *   logout deleted it, and recreating it would bring the definitions back.
+ */
+function openIdb(idb, { create = true } = {}) {
   return new Promise((resolve, reject) => {
     let r
     try {
@@ -71,7 +131,12 @@ function openIdb(idb) {
       reject(e)
       return
     }
-    r.onupgradeneeded = () => {
+    r.onupgradeneeded = (e) => {
+      if (!create && e.oldVersion === 0) {
+        r.transaction.abort() // leaves no database behind
+        reject(new DatabaseDeleted('the definitions cache was deleted'))
+        return
+      }
       const db = r.result
       if (!db.objectStoreNames.contains(STORE))
         db.createObjectStore(STORE, { keyPath: 'key' })
@@ -106,7 +171,7 @@ export class DefinitionCache {
     if (this._idb) {
       try {
         const db = await openIdb(this._idb)
-        this.backend = new IdbBackend(db)
+        this.backend = new IdbBackend(db, this._idb)
         this.mode = 'indexeddb'
         return this
       } catch (e) {

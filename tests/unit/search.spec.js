@@ -156,6 +156,31 @@ describe('SearchEngine', () => {
     expect(engine.search('', f()).results).toHaveLength(0)
   })
 
+  it('lists filter matches in tree order, not alphabetically', () => {
+    // Tree order: targets by name, then commands before telemetry, packets in
+    // COSMOS order, each packet's items in COSMOS (layout) order
+    const treeOrder = []
+    for (const t of [...targets].sort((a, b) => (a.name < b.name ? -1 : 1)))
+      for (const kind of ['cmd', 'tlm'])
+        for (const p of t[kind].filter((p) => !(p.hidden || p.disabled)))
+          for (const it of p.items)
+            if (it.limits) treeOrder.push(`${t.name} ${p.name} ${it.name}`)
+    const listed = engine
+      .search('', f({ flags: ['hasLimits'] }), 1000)
+      .results.map((r) => `${r.target} ${r.packet} ${r.name}`)
+    expect(listed).toEqual(treeOrder)
+    // the fixtures' limits items are not alphabetical, so this checks something
+    expect([...treeOrder].sort()).not.toEqual(treeOrder)
+  })
+
+  it('keeps tree order after the index is restored from the cache', () => {
+    const fresh = new SearchEngine()
+    for (const t of targets) fresh.load(t.name, engine.serialize(t.name))
+    const a = engine.search('', f({ flags: ['hasStates'] }), 1000).results
+    const b = fresh.search('', f({ flags: ['hasStates'] }), 1000).results
+    expect(b.map((r) => r.id)).toEqual(a.map((r) => r.id))
+  })
+
   it('round-trips through the serialized index', () => {
     const t = targets[0]
     const built = new SearchEngine()
