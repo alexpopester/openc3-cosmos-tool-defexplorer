@@ -15,6 +15,13 @@ const RANK = { error: 0, warning: 1, info: 2 }
 
 const INT_TYPES = new Set(['INT', 'UINT'])
 
+/** Theme color for a severity (Vuetify color name), or undefined for notes. */
+export function severityColor(severity) {
+  if (severity === 'error') return 'openc3-red'
+  if (severity === 'warning') return 'openc3-yellow'
+  return undefined
+}
+
 /** Highest severity in a list of issues, or null. */
 export function worstSeverity(issues) {
   let worst = null

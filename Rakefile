@@ -1,9 +1,11 @@
-# Build the plugin gem:  rake build VERSION=0.1.0
+# Build the plugin gem with the Ruby of the COSMOS you run:
 #
-# The built tool (tools/) is kept in git, so this also works where there is no
-# Node, such as `openc3.sh cli rake build VERSION=0.1.3`. prebuilt.sha256 is a
-# fingerprint of the sources that tools/ was built from. Run the build with Node
-# and commit tools/ and prebuilt.sha256 after changing the sources.
+#   /path/to/cosmos/openc3.sh cli rake build VERSION=X.Y.Z
+#
+# COSMOS has no Node, so the built tool (tools/) is kept in git and packaged as
+# is. prebuilt.sha256 fingerprints the sources it was built from; `pnpm build`
+# writes it (scripts/stamp.mjs, which must match source_fingerprint below), and
+# this refuses to package a tools/ that is older than the sources.
 #
 # (Trimmed from the COSMOS 7.6 plugin generator Rakefile; no Python parts.)
 PLUGIN_NAME = Dir['*.gemspec'][0].split('.')[0..-2].join('.')
@@ -55,12 +57,11 @@ task :build => [:require_version] do
     sh("#{runner} run build") do |ok, status|
       raise "#{runner} run build failed" if !ok
     end
-    Rake::Task[:stamp].invoke
   elsif prebuilt_current?
     puts "Node or node_modules not found: using the prebuilt tool in tools/defexplorer"
   else
-    raise "The sources changed since tools/defexplorer was built. Rebuild it where Node is installed: " \
-          "`pnpm install`, then `rake build VERSION=X.Y.Z`. Then commit tools/ and #{STAMP_FILE}."
+    raise "The sources changed since tools/defexplorer was built. Rebuild it where Node is installed " \
+          "(`nix develop -c pnpm build`, or `pnpm install && pnpm build`), then commit tools/ and #{STAMP_FILE}."
   end
 
   split_version = ENV['VERSION'].to_s.split('.')

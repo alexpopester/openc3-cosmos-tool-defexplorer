@@ -72,7 +72,7 @@
             v-if="row.problem"
             size="x-small"
             icon="mdi-alert-outline"
-            :color="row.problem === 'error' ? 'openc3-red' : 'openc3-yellow'"
+            :color="severityColor(row.problem)"
             class="ml-1"
             :title="row.problemTitle"
             data-test="tree-problem"
@@ -97,7 +97,7 @@
 
 <script>
 import { itemId } from '../services/defs.js'
-import { worstSeverity } from '../services/lint.js'
+import { worstSeverity, severityColor } from '../services/lint.js'
 
 /** Errors and warnings only: info (gaps, missing descriptions) stays out of the tree */
 const serious = (issues) => (issues || []).filter((i) => i.severity !== 'info')
@@ -255,6 +255,7 @@ export default {
     cancelAnimationFrame(this._scrollFrame)
   },
   methods: {
+    severityColor,
     toggle(row) {
       const s = new Set(this.expanded)
       if (s.has(row.key)) s.delete(row.key)

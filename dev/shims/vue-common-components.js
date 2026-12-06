@@ -1,3 +1,4 @@
+/* eslint-disable vue/one-component-per-file -- small stand-ins for several COSMOS components */
 /* Minimal stand-ins for @openc3/vue-common/components used by the tool. */
 import { defineComponent, h, Teleport } from 'vue'
 import { VBtn, VMenu, VList, VListItem } from 'vuetify/components'
