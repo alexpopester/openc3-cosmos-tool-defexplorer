@@ -298,7 +298,7 @@ COMMAND QUIRKS LIMITS_MINMAX BIG_ENDIAN "Extreme minimums, maximums and defaults
   APPEND_PARAMETER U64 64 UINT MIN_UINT64 MAX_UINT64 18446744073709551615 "Max uint64 default"
   APPEND_PARAMETER I64 64 INT MIN_INT64 MAX_INT64 -9223372036854775808 "Min int64 default"
   APPEND_PARAMETER F64 64 FLOAT NEG_INFINITY POS_INFINITY -0.0 "Negative zero default"
-  APPEND_PARAMETER STR 128 STRING "default with spaces and 'quotes'" "String default"
+  APPEND_PARAMETER STR 256 STRING "default with spaces and 'quotes'" "String default (COSMOS 7.6 rejects a default longer than the field; 7.4.1 accepted 128 bits here)"
   APPEND_PARAMETER EMPTYSTR 64 STRING "" "Empty string default"
   APPEND_PARAMETER BLK 32 BLOCK 0xDEADBEEF "Binary default"
   APPEND_ARRAY_PARAMETER ARR 16 UINT 64 "Array parameter"
