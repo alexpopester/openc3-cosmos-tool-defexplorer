@@ -1,17 +1,22 @@
 {
   "name": "defexplorer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "scripts": {
-    "serve": "vite build --watch --mode dev-server",
-    "build": "vite build",
     "dev": "vite --config vite.standalone.config.js",
+    "build": "vite build && node scripts/stamp.mjs",
+    "serve": "vite build --watch --mode dev-server",
     "build:standalone": "vite build --config vite.standalone.config.js",
-    "lint": "eslint src",
+    "check": "pnpm lint && prettier --check . && vitest run && node scripts/stamp.mjs --check",
+    "lint": "eslint src tests dev scripts",
+    "format": "prettier --write . && eslint --fix src tests dev scripts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test tests/e2e/defexplorer.spec.js",
+    "test:perf": "playwright test tests/e2e/perf.spec.js",
+    "store-image": "node scripts/store-image.mjs",
+    "quirks": "node tests/quirks/gen_quirks.mjs",
     "stress": "node tests/stress/generate_stress_target.js"
   },
   "dependencies": {

@@ -1,17 +1,17 @@
-# Development shell: Node and pnpm to build tools/ and run the tests.
+# Development shell: Node and pnpm to build tools/ and run the tests (see CONTRIBUTING.md).
 #
-#   nix develop                       # or `direnv allow` with .envrc
+#   nix develop
 #   pnpm install --frozen-lockfile
-#   pnpm test && pnpm build           # unit tests, then rebuild tools/defexplorer
+#   pnpm check                        # lint, formatting, unit tests
+#   pnpm build                        # rebuild tools/defexplorer and prebuilt.sha256
 #   pnpm test:e2e                     # Playwright, against the Chromium from this shell
 #
 # The gem itself is built by COSMOS, not by this shell, so it is packaged with the
-# Ruby and RubyGems of the COSMOS version you run (see README "Build the gem yourself"):
+# Ruby and RubyGems of the COSMOS version you run:
 #
-#   /path/to/cosmos/openc3.sh cli rake stamp               # after `pnpm build`
 #   /path/to/cosmos/openc3.sh cli rake build VERSION=X.Y.Z
 #
-# Node 24 and pnpm 10 match the Docker build in the README.
+# Node 24 and pnpm 10 match CI (.github/workflows/ci.yml).
 {
   description = "Definition Explorer COSMOS tool plugin: development shell";
 

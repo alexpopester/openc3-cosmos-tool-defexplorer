@@ -67,13 +67,7 @@
               ? 'mdi-information-outline'
               : 'mdi-alert-outline'
           "
-          :color="
-            p.severity === 'error'
-              ? 'openc3-red'
-              : p.severity === 'warning'
-                ? 'openc3-yellow'
-                : undefined
-          "
+          :color="severityColor(p.severity)"
         />
         {{ p.message }}
       </div>
@@ -350,7 +344,7 @@ import CopyButton from './CopyButton.vue'
 import CmdCopy from './CmdCopy.vue'
 import LimitsBand from './LimitsBand.vue'
 import { itemPath } from '../services/defs.js'
-import { itemIssues } from '../services/lint.js'
+import { itemIssues, severityColor } from '../services/lint.js'
 import {
   polynomialEquation,
   segmentedEquations,
@@ -424,6 +418,7 @@ export default {
     },
   },
   methods: {
+    severityColor,
     fmt: fmtValue,
     poly: polynomialEquation,
     segments: segmentedEquations,

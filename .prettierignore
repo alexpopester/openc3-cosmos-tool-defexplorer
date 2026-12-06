@@ -1,0 +1,9 @@
+# Generated or third-party: never reformat
+tools/
+dist-standalone/
+pnpm-lock.yaml
+THIRD_PARTY_LICENSES.md
+LICENSE.md
+tests/fixtures/captured/
+test-results/
+playwright-report/

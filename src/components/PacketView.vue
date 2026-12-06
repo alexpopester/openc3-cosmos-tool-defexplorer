@@ -262,7 +262,7 @@ import CopyButton from './CopyButton.vue'
 import CmdCopy from './CmdCopy.vue'
 import LayoutMap from './LayoutMap.vue'
 import { packetPath } from '../services/defs.js'
-import { worstSeverity } from '../services/lint.js'
+import { worstSeverity, severityColor } from '../services/lint.js'
 import { toCsv, toMarkdown, download, exportName } from '../services/icd.js'
 import {
   fmtPacketSize,
@@ -402,13 +402,7 @@ export default {
     this.scrollToSelected()
   },
   methods: {
-    severityColor(s) {
-      return s === 'error'
-        ? 'openc3-red'
-        : s === 'warning'
-          ? 'openc3-yellow'
-          : undefined
-    },
+    severityColor,
     exportPacket(format) {
       const p = this.packet
       const name = exportName([p.target, p.name], format)
