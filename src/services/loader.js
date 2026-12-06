@@ -6,6 +6,7 @@
  * 100k-item definition objects are never made deeply reactive.
  */
 import { normalizePacket, normalizeItem, targetStamp, itemId } from './defs.js'
+import { lintTargetChunked, lintPacket } from './lint.js'
 import { slice, SLICE_ITEMS } from './indexBackend.js'
 import { describeProblem, errorMessage, isDenied } from './problems.js'
 
@@ -141,6 +142,7 @@ export class DefinitionStore {
       loading: false,
       fatal: null,
       itemCount: 0,
+      problemCount: 0, // definition problems (errors and warnings), services/lint.js
       packetCount: 0,
       version: 0, // bumps whenever definitions change
       cacheMode: null,
@@ -177,14 +179,19 @@ export class DefinitionStore {
   _recount() {
     let items = 0
     let packets = 0
+    let problems = 0
     for (const t of this.targets.values()) {
       for (const kind of ['cmd', 'tlm']) {
         packets += t[kind].length
-        for (const p of t[kind]) items += p.itemCount || 0
+        for (const p of t[kind]) {
+          items += p.itemCount || 0
+          for (const i of p.issues || []) if (i.severity !== 'info') problems++
+        }
       }
     }
     this.state.itemCount = items
     this.state.packetCount = packets
+    this.state.problemCount = problems
     this.state.version++
   }
 
@@ -326,6 +333,12 @@ export class DefinitionStore {
         ignoredParameters,
         cmd,
         tlm,
+      }
+      // Definition problems are part of the cached model; a bug here must not cost the target
+      try {
+        await lintTargetChunked(defs, yieldToUI)
+      } catch {
+        /* the problem list is extra; the definitions still load */
       }
       step = 'index'
       began = performance.now()
@@ -542,7 +555,13 @@ export class DefinitionStore {
           ? await this.api.getCmd(target, packet)
           : await this.api.getTlm(target, packet)
       if (!raw) return null
-      const p = this.markRaw(normalizePacket(raw, kind, target))
+      const p = normalizePacket(raw, kind, target)
+      try {
+        lintPacket(p)
+      } catch {
+        /* problems are extra */
+      }
+      this.markRaw(p)
       // The target may have finished loading while we waited
       const again = this.getPacket(kind, target, packet)
       if (again) return again

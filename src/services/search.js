@@ -14,7 +14,22 @@ export const FLAG_NAMES = [
   'hasConversion',
   'derived',
   'hazardous',
+  'hasProblems',
 ]
+
+// Flags a packet itself can carry; any other flag lists items only
+const PACKET_FLAGS = new Set(['hasProblems'])
+
+/** Names of the items in errors or warnings from services/lint.js. */
+function problemItems(packet) {
+  const names = new Set()
+  for (const i of packet.issues || [])
+    if (i.severity !== 'info') for (const n of i.items || []) names.add(n)
+  return names
+}
+
+const hasProblems = (packet) =>
+  (packet.issues || []).some((i) => i.severity !== 'info')
 
 const SPLIT = /[\s\p{P}\p{S}]+/u
 
@@ -68,7 +83,7 @@ const BOOST = {
   packet_description: 1,
 }
 
-export function itemFlags(item, packet) {
+export function itemFlags(item, packet, problems = problemItems(packet)) {
   const flags = []
   if (item.limits) flags.push('hasLimits')
   if (item.states && item.states.length) flags.push('hasStates')
@@ -76,6 +91,7 @@ export function itemFlags(item, packet) {
   if (item.derived) flags.push('derived')
   if (packet.hazardous || (item.states && item.states.some((s) => s.hazardous)))
     flags.push('hazardous')
+  if (problems.has(item.name)) flags.push('hasProblems')
   return flags
 }
 
@@ -100,6 +116,7 @@ export function buildDocs(target) {
   for (const kind of ['cmd', 'tlm']) {
     for (const p of target[kind] || []) {
       const hiddenPacket = !!(p.hidden || p.disabled)
+      const problems = problemItems(p)
       add(itemId(kind, p.target, p.name), () => ({
         docType: 'packet',
         kind,
@@ -113,7 +130,10 @@ export function buildDocs(target) {
         units: '',
         states: '',
         packet_description: '',
-        flags: p.hazardous ? ['hazardous'] : [],
+        flags: [
+          ...(p.hazardous ? ['hazardous'] : []),
+          ...(hasProblems(p) ? ['hasProblems'] : []),
+        ],
         hiddenPacket,
       }))
       for (const it of p.items || []) {
@@ -134,7 +154,7 @@ export function buildDocs(target) {
           units: units.join(', '),
           states: (it.states || []).map((s) => s.name).join(' '),
           packet_description: firstLine(p.description),
-          flags: itemFlags(it, p),
+          flags: itemFlags(it, p, problems),
           hiddenPacket,
         }))
       }
@@ -163,7 +183,7 @@ function makeFilter(f) {
   const flags = f.flags || []
   const dataTypes =
     f.dataTypes && f.dataTypes.length ? new Set(f.dataTypes) : null
-  const itemOnly = flags.length > 0 || !!dataTypes
+  const itemOnly = flags.some((f) => !PACKET_FLAGS.has(f)) || !!dataTypes
   return (r) => {
     if (!kinds.has(r.kind)) return false
     if (targets && !targets.has(r.target)) return false
