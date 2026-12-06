@@ -1,1 +1,1 @@
-System.register(["vue","./main-7d03dd887c45e16a1e94.js","vue-router","pinia","single-spa","vuetify"],(function(n,t){"use strict";return{setters:[null,u=>{n({bootstrap:u.r,mount:u.u,unmount:u.v})},null,null,null,null],execute:(function(){})}}));
+System.register(["vue","./main-391210dfabcf36f10ae0.js","vue-router","pinia","single-spa","vuetify"],(function(n,t){"use strict";return{setters:[null,u=>{n({bootstrap:u.r,mount:u.u,unmount:u.v})},null,null,null,null],execute:(function(){})}}));
