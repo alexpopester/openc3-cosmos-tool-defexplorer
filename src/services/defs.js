@@ -307,6 +307,7 @@ export function normalizePacket(raw, kind, targetName) {
     virtual: !!raw.virtual,
     restricted: !!raw.restricted,
     catchall: !!raw.catchall,
+    ignoreOverlap: !!raw.ignore_overlap,
     accessor: raw.accessor ? shortClassName(raw.accessor) : undefined,
     validator: raw.validator ? shortClassName(raw.validator) : undefined,
     screen: raw.screen ? plainValue(raw.screen) : undefined,

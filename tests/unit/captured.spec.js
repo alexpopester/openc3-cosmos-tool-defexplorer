@@ -19,7 +19,7 @@ function parseLikeOpenC3Api(text) {
   )
 }
 
-const VERSIONS = ['7.4.1']
+const VERSIONS = ['7.4.1', '7.6.0']
 
 describe.each(VERSIONS)('captured from COSMOS %s', (version) => {
   const raw = parseLikeOpenC3Api(

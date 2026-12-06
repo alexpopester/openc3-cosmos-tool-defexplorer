@@ -152,6 +152,7 @@
               select({ kind: 'tlm', target: r[0], packet: r[1], item: r[2] })
           "
           @copied="copied"
+          @export-target="exportTarget"
         />
         <div v-else class="empty">
           <template v-if="store && store.state.fatal">
@@ -268,6 +269,19 @@
           }}
           failed to load: show why
         </button>
+        <button
+          v-if="store.state.problemCount"
+          type="button"
+          class="problems"
+          title="Definitions COSMOS accepted that will probably cause trouble. Click to list them."
+          data-test="status-problems"
+          @click="showDefinitionProblems"
+        >
+          <v-icon size="x-small" icon="mdi-alert-outline" />
+          {{ store.state.problemCount.toLocaleString() }} definition problem{{
+            store.state.problemCount === 1 ? '' : 's'
+          }}
+        </button>
         <span v-if="deniedCount" :title="deniedTitle"
           >{{ deniedCount }} not accessible</span
         >
@@ -312,6 +326,7 @@ import { DefinitionStore } from '../../services/loader.js'
 import { createSearchClient } from '../../services/searchClient.js'
 import { itemId } from '../../services/defs.js'
 import { cacheSession } from '../../services/session.js'
+import { toCsv, toMarkdown, download, exportName } from '../../services/icd.js'
 import { deleteCacheDatabase } from '../../services/cache.js'
 import {
   debounce,
@@ -357,6 +372,7 @@ export default {
         { title: 'Has conversion', value: 'hasConversion' },
         { title: 'Derived', value: 'derived' },
         { title: 'Hazardous', value: 'hazardous' },
+        { title: 'Has problems', value: 'hasProblems' },
       ],
       dataTypeOptions: ['INT', 'UINT', 'FLOAT', 'STRING', 'BLOCK'],
       menus: [
@@ -787,6 +803,32 @@ export default {
         !this.store.getPacket(s.kind, s.target, s.packet)
       )
     },
+    /** Every command or telemetry packet of the current target, as one ICD file. */
+    exportTarget({ kind, format }) {
+      const s = this.selection
+      const t = s && this.store && this.store.getTarget(s.target)
+      if (!t) {
+        this.notify(
+          `${s ? s.target : 'The target'} hasn't finished loading yet`,
+        )
+        return
+      }
+      const packets = t[kind].filter(
+        (p) => this.filters.showHidden || !(p.hidden || p.disabled),
+      )
+      const name = exportName(
+        [t.name, kind === 'cmd' ? 'commands' : 'telemetry'],
+        format,
+      )
+      if (format === 'csv')
+        download(name, toCsv(packets), 'text/csv;charset=utf-8')
+      else download(name, toMarkdown(packets), 'text/markdown;charset=utf-8')
+      this.notify(`Exported ${packets.length} packets to ${name}`)
+    },
+    showDefinitionProblems() {
+      this.query = ''
+      this.filters.flags = ['hasProblems']
+    },
     clearFilters() {
       this.filters.targets = []
       this.filters.flags = []
@@ -922,6 +964,12 @@ export default {
   text-decoration: underline;
   cursor: pointer;
   color: rgb(var(--v-theme-openc3-red));
+}
+.statusbar .problems {
+  flex: none;
+  text-decoration: underline;
+  cursor: pointer;
+  color: rgb(var(--v-theme-openc3-yellow));
 }
 .snack-text {
   font-family: monospace;

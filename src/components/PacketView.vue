@@ -81,9 +81,117 @@
           data-test="copy-link-packet"
           @copied="$emit('copied', $event)"
         />
+        <v-menu location="bottom start">
+          <template #activator="{ props: menu }">
+            <v-btn
+              v-bind="menu"
+              size="x-small"
+              variant="outlined"
+              prepend-icon="mdi-file-export-outline"
+              append-icon="mdi-menu-down"
+              class="ml-1"
+              data-test="export-packet"
+              >Export</v-btn
+            >
+          </template>
+          <v-list density="compact">
+            <v-list-item
+              prepend-icon="mdi-file-delimited-outline"
+              title="This packet as CSV"
+              data-test="export-packet-csv"
+              @click="exportPacket('csv')"
+            />
+            <v-list-item
+              prepend-icon="mdi-language-markdown-outline"
+              title="This packet as Markdown"
+              data-test="export-packet-md"
+              @click="exportPacket('md')"
+            />
+            <v-list-item
+              prepend-icon="mdi-file-delimited-outline"
+              :title="`Every ${packet.kind === 'cmd' ? 'command' : 'telemetry packet'} in ${packet.target} as CSV`"
+              data-test="export-target-csv"
+              @click="
+                $emit('export-target', { kind: packet.kind, format: 'csv' })
+              "
+            />
+            <v-list-item
+              prepend-icon="mdi-language-markdown-outline"
+              :title="`Every ${packet.kind === 'cmd' ? 'command' : 'telemetry packet'} in ${packet.target} as Markdown`"
+              data-test="export-target-md"
+              @click="
+                $emit('export-target', { kind: packet.kind, format: 'md' })
+              "
+            />
+          </v-list>
+        </v-menu>
+        <v-btn-toggle
+          v-model="view"
+          mandatory
+          density="compact"
+          variant="outlined"
+          divided
+          class="ml-2 view-toggle"
+          data-test="packet-view-mode"
+        >
+          <v-btn value="table" size="x-small" prepend-icon="mdi-table"
+            >Table</v-btn
+          >
+          <v-btn
+            value="layout"
+            size="x-small"
+            prepend-icon="mdi-view-grid-outline"
+            data-test="view-layout"
+            >Layout</v-btn
+          >
+        </v-btn-toggle>
+      </div>
+      <div v-if="issues.length" class="pv-problems" data-test="packet-problems">
+        <div
+          v-for="(p, n) in shownIssues"
+          :key="n"
+          :class="['pv-problem', p.severity]"
+        >
+          <v-icon
+            size="x-small"
+            :icon="
+              p.severity === 'info'
+                ? 'mdi-information-outline'
+                : 'mdi-alert-outline'
+            "
+            :color="severityColor(p.severity)"
+          />
+          <span>{{ p.message }}</span>
+          <a
+            v-for="name in (p.items || []).slice(0, 6)"
+            :key="name"
+            class="related"
+            @click="$emit('select-item', name)"
+            >{{ name }}</a
+          >
+          <span v-if="(p.items || []).length > 6" class="more"
+            >and {{ p.items.length - 6 }} more</span
+          >
+        </div>
+        <a
+          v-if="infoCount && !showInfo"
+          class="more"
+          data-test="show-notes"
+          @click="showInfo = true"
+          >{{ infoCount }} note{{ infoCount === 1 ? '' : 's' }} (gaps, missing
+          descriptions)</a
+        >
       </div>
     </div>
+    <LayoutMap
+      v-if="view === 'layout'"
+      class="pv-layout"
+      :packet="packet"
+      :selected-item="selectedItem"
+      @select-item="$emit('select-item', $event)"
+    />
     <v-data-table-virtual
+      v-else
       ref="table"
       v-model:sort-by="sortBy"
       class="pv-table"
@@ -136,6 +244,14 @@
           color="openc3-yellow"
           title="Overlap"
         />
+        <v-icon
+          v-if="itemProblems[item.name]"
+          size="x-small"
+          icon="mdi-alert-outline"
+          :color="severityColor(itemProblems[item.name].severity)"
+          :title="itemProblems[item.name].text"
+          data-test="item-problem"
+        />
       </template>
     </v-data-table-virtual>
   </div>
@@ -144,7 +260,10 @@
 <script>
 import CopyButton from './CopyButton.vue'
 import CmdCopy from './CmdCopy.vue'
+import LayoutMap from './LayoutMap.vue'
 import { packetPath } from '../services/defs.js'
+import { worstSeverity } from '../services/lint.js'
+import { toCsv, toMarkdown, download, exportName } from '../services/icd.js'
 import {
   fmtPacketSize,
   fmtEndianness,
@@ -159,19 +278,58 @@ import {
 // sorts by layout instead of comparing "-32", "—" and "144" as values.
 const byLayout = (a, b) => a.order - b.order
 
+const VIEW_KEY = 'defexplorer.packetView'
+function savedView() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'layout' ? 'layout' : 'table'
+  } catch {
+    return 'table'
+  }
+}
+
 export default {
-  components: { CopyButton, CmdCopy },
+  components: { CopyButton, CmdCopy, LayoutMap },
   props: {
     packet: { type: Object, required: true },
     selectedItem: { type: String, default: null },
     ignoredParameters: { type: Array, default: () => [] },
     deepLink: { type: String, default: '' },
   },
-  emits: ['select-item', 'select-related', 'copied'],
+  emits: ['select-item', 'select-related', 'copied', 'export-target'],
   data() {
-    return { sortBy: [] }
+    return { sortBy: [], view: savedView(), showInfo: false }
   },
   computed: {
+    issues() {
+      return this.packet.issues || []
+    },
+    infoCount() {
+      return this.issues.filter((i) => i.severity === 'info').length
+    },
+    shownIssues() {
+      return this.showInfo
+        ? this.issues
+        : this.issues.filter((i) => i.severity !== 'info')
+    },
+    /** name -> { severity, text } for errors and warnings */
+    itemProblems() {
+      const out = {}
+      for (const i of this.issues) {
+        if (i.severity === 'info') continue
+        for (const name of i.items || []) {
+          const cur = out[name]
+          const severity = worstSeverity([
+            i,
+            ...(cur ? [{ severity: cur.severity }] : []),
+          ])
+          out[name] = {
+            severity,
+            text: cur ? `${cur.text}\n${i.message}` : i.message,
+          }
+        }
+      }
+      return out
+    },
     path() {
       return packetPath(this.packet)
     },
@@ -215,18 +373,28 @@ export default {
     },
   },
   watch: {
+    view(v) {
+      try {
+        localStorage.setItem(VIEW_KEY, v)
+      } catch {
+        /* ignore */
+      }
+      if (v === 'table') this.scrollToSelected()
+    },
     selectedItem() {
       this.scrollToSelected()
     },
     packet(now, before) {
-      // A column sort from the last packet would hide that this one is in tree order
       if (
         !before ||
         now.kind !== before.kind ||
         now.target !== before.target ||
         now.name !== before.name
-      )
+      ) {
+        // A column sort from the last packet would hide that this one is in tree order
         this.sortBy = []
+        this.showInfo = false
+      }
       this.scrollToSelected()
     },
   },
@@ -234,6 +402,19 @@ export default {
     this.scrollToSelected()
   },
   methods: {
+    severityColor(s) {
+      return s === 'error'
+        ? 'openc3-red'
+        : s === 'warning'
+          ? 'openc3-yellow'
+          : undefined
+    },
+    exportPacket(format) {
+      const p = this.packet
+      const name = exportName([p.target, p.name], format)
+      if (format === 'csv') download(name, toCsv([p]), 'text/csv;charset=utf-8')
+      else download(name, toMarkdown([p]), 'text/markdown;charset=utf-8')
+    },
     scrollToSelected() {
       this.$nextTick(() => {
         const t = this.$refs.table
@@ -315,6 +496,37 @@ export default {
   font-family: monospace;
   cursor: pointer;
   color: rgb(var(--v-theme-secondary));
+}
+.pv-problems {
+  margin-top: 8px;
+  font-size: 12px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.pv-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 1px 0;
+}
+.pv-problem.info {
+  opacity: 0.75;
+}
+.pv-problems .related {
+  font-family: monospace;
+}
+.pv-problems .more {
+  opacity: 0.7;
+  cursor: pointer;
+}
+.view-toggle {
+  height: 22px;
+  vertical-align: middle;
+}
+.pv-layout {
+  flex: 1;
+  min-height: 0;
 }
 .pv-table {
   flex: 1;
