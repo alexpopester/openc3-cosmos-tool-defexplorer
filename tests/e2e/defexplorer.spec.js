@@ -526,3 +526,50 @@ test('a failed target shows why, with details to copy and a retry', async ({
   await treeRow(page, 't|INST').click()
   await expect(bad).toBeVisible()
 })
+
+test('layout view, export and definition problems', async ({ page }) => {
+  await open(page, 'tlm/INST/HEALTH_STATUS')
+  await page.locator('[data-test=view-layout]').click()
+  const map = page.locator('[data-test=layout-map]')
+  await expect(map).toBeVisible()
+  // Clicking an item in the layout opens it
+  await map.locator('.lm-cell[data-item="TEMP1"]').first().click()
+  await expect(page.locator('[data-test=detail]')).toContainText(
+    'INST HEALTH_STATUS TEMP1',
+  )
+  // The view choice is remembered
+  await page.reload()
+  await loaded(page)
+  await expect(page.locator('[data-test=layout-map]')).toBeVisible()
+
+  // Export: capture the file instead of downloading it
+  const exported = await page.evaluate(async () => {
+    const got = []
+    const orig = HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download)
+        got.push(
+          fetch(this.href)
+            .then((r) => r.text())
+            .then((text) => ({ name: this.download, text })),
+        )
+      else orig.call(this)
+    }
+    document.querySelector('[data-test=export-packet]').click()
+    await new Promise((r) => setTimeout(r, 300))
+    document.querySelector('[data-test=export-packet-csv]').click()
+    const result = await Promise.all(got)
+    HTMLAnchorElement.prototype.click = orig
+    return result
+  })
+  expect(exported[0].name).toBe('INST_HEALTH_STATUS.csv')
+  expect(exported[0].text).toContain('Item,Bit offset,Byte,Bit size')
+  expect(exported[0].text).toContain('INST,HEALTH_STATUS,Telemetry,TEMP1,')
+
+  // Status bar problem count lists them, with the filter on
+  const problems = page.locator('[data-test=status-problems]')
+  if (await problems.count()) {
+    await problems.click()
+    await expect(page.locator('[data-test=results]')).toBeVisible()
+  }
+})

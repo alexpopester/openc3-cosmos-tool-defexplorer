@@ -69,6 +69,15 @@
             title="Has limits"
           />
           <v-icon
+            v-if="row.problem"
+            size="x-small"
+            icon="mdi-alert-outline"
+            :color="row.problem === 'error' ? 'openc3-red' : 'openc3-yellow'"
+            class="ml-1"
+            :title="row.problemTitle"
+            data-test="tree-problem"
+          />
+          <v-icon
             v-if="row.error"
             size="x-small"
             icon="mdi-alert-circle"
@@ -88,6 +97,12 @@
 
 <script>
 import { itemId } from '../services/defs.js'
+import { worstSeverity } from '../services/lint.js'
+
+/** Errors and warnings only: info (gaps, missing descriptions) stays out of the tree */
+const serious = (issues) => (issues || []).filter((i) => i.severity !== 'info')
+const problemTitle = (issues) =>
+  issues.length ? issues.map((i) => i.message).join('\n') : undefined
 
 const ROW_HEIGHT = 26
 const KIND_LABEL = { cmd: 'Commands', tlm: 'Telemetry' }
@@ -170,6 +185,7 @@ export default {
           }
           for (const p of packetsByKind[k]) {
             const pKey = 'p|' + itemId(k, name, p.name)
+            const pIssues = serious(p.issues)
             rows.push({
               key: pKey,
               type: 'packet',
@@ -183,9 +199,14 @@ export default {
               hazardous: k === 'cmd' && (p.hazardous || p.hasHazardousStates),
               hiddenPacket: p.hidden || p.disabled,
               title: p.description,
+              problem: worstSeverity(pIssues),
+              problemTitle: problemTitle(pIssues),
             })
             if (!this.expanded.has(pKey)) continue
             for (const it of p.items) {
+              const iIssues = pIssues.filter(
+                (i) => i.items && i.items.includes(it.name),
+              )
               rows.push({
                 key: 'i|' + itemId(k, name, p.name, it.name),
                 // prefixed: COSMOS has global rules for .item
@@ -199,6 +220,8 @@ export default {
                 limits: !!it.limits,
                 hazardous: !!(it.states && it.states.some((s) => s.hazardous)),
                 title: it.description,
+                problem: worstSeverity(iIssues),
+                problemTitle: problemTitle(iIssues),
               })
             }
           }

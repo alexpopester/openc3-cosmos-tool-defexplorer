@@ -57,6 +57,28 @@
       </div>
     </section>
 
+    <section v-if="problems.length" data-test="item-problems">
+      <h4>Definition problems</h4>
+      <div v-for="(p, n) in problems" :key="n" :class="['problem', p.severity]">
+        <v-icon
+          size="x-small"
+          :icon="
+            p.severity === 'info'
+              ? 'mdi-information-outline'
+              : 'mdi-alert-outline'
+          "
+          :color="
+            p.severity === 'error'
+              ? 'openc3-red'
+              : p.severity === 'warning'
+                ? 'openc3-yellow'
+                : undefined
+          "
+        />
+        {{ p.message }}
+      </div>
+    </section>
+
     <!-- 2. Layout -->
     <section>
       <h4>Layout</h4>
@@ -328,6 +350,7 @@ import CopyButton from './CopyButton.vue'
 import CmdCopy from './CmdCopy.vue'
 import LimitsBand from './LimitsBand.vue'
 import { itemPath } from '../services/defs.js'
+import { itemIssues } from '../services/lint.js'
 import {
   polynomialEquation,
   segmentedEquations,
@@ -357,6 +380,13 @@ export default {
   },
   emits: ['copied'],
   computed: {
+    /** Errors and warnings naming this item (services/lint.js); notes stay on the packet */
+    problems() {
+      if (!this.packet) return []
+      return itemIssues(this.packet, this.item.name).filter(
+        (i) => i.severity !== 'info',
+      )
+    },
     path() {
       return itemPath(this.item)
     },
@@ -428,6 +458,10 @@ export default {
 }
 section {
   margin-bottom: 14px;
+}
+.problem {
+  font-size: 12px;
+  padding: 2px 0;
 }
 h4 {
   font-size: 12px;

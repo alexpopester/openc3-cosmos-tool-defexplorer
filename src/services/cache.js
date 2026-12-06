@@ -9,8 +9,9 @@
 
 const DB_NAME = 'openc3-defexplorer'
 const STORE = 'targets'
-// Bump when the normalized model or index options change so old caches are ignored.
-export const CACHE_VERSION = 4
+// Bump when the normalized model, the index options or the checks in lint.js
+// change (their results are cached with the definitions) so old caches are ignored.
+export const CACHE_VERSION = 5
 
 export function cacheKey(scope, user, target) {
   return `${scope || 'DEFAULT'}|${user || 'anonymous'}|${target}`
