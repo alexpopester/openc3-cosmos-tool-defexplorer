@@ -6,6 +6,7 @@ import {
   DefinitionStore,
   RECHECK_INTERVAL_MS,
   pool,
+  limiter,
 } from '@/services/loader.js'
 import { DefinitionApi, READ_METHODS } from '@/services/api.js'
 import { createSearchClient } from '@/services/searchClient.js'
@@ -33,6 +34,46 @@ describe('DefinitionCache', () => {
     expect((await c.get('INST', 's1')).defs).toEqual({ name: 'INST' })
     expect(await c.get('INST', 's2')).toBeNull()
     expect((await c.get('INST', 's1')).v).toBe(CACHE_VERSION)
+  })
+
+  it('does not block a logout wipe from another page, and stays out of it', async () => {
+    const c = await new DefinitionCache({
+      user: 'alice',
+      indexedDB: idb,
+    }).open()
+    await c.put('INST', 's1', { name: 'INST' }, '{}')
+    // What deleteCacheDatabase() does on pagehide while the worker holds the DB open
+    const outcome = await new Promise((resolve) => {
+      const r = idb.deleteDatabase('openc3-defexplorer')
+      r.onsuccess = () => resolve('deleted')
+      r.onblocked = () => resolve('blocked')
+    })
+    expect(outcome).toBe('deleted')
+    expect(await c.get('INST', 's1')).toBeNull()
+    // A save still in flight after logout must not write the definitions back
+    await c.put('INST', 's2', { name: 'INST' }, '{}')
+    expect(await c.get('INST', 's2')).toBeNull()
+    expect((await idb.databases()).map((d) => d.name)).not.toContain(
+      'openc3-defexplorer',
+    )
+  })
+
+  it('closes the database between operations', async () => {
+    const c = await new DefinitionCache({
+      user: 'alice',
+      indexedDB: idb,
+    }).open()
+    await c.put('INST', 's1', { name: 'INST' }, '{}')
+    // An upgrade request is blocked by any open connection; none should be open
+    const outcome = await new Promise((resolve) => {
+      const r = idb.open('openc3-defexplorer', 2)
+      r.onsuccess = () => {
+        r.result.close()
+        resolve('opened')
+      }
+      r.onblocked = () => resolve('blocked')
+    })
+    expect(outcome).toBe('opened')
   })
 
   it('isolates users and purges other users', async () => {
@@ -85,6 +126,8 @@ describe('DefinitionApi', () => {
       'get_all_cmds',
       'get_tlm',
       'get_cmd',
+      'get_all_tlm_names',
+      'get_all_cmd_names',
     ])
     const api = new DefinitionApi({ exec: () => null })
     expect(() => api._call('cmd', [])).toThrow(/not a read method/)
@@ -105,9 +148,38 @@ describe('pool', () => {
   })
 })
 
+describe('limiter', () => {
+  it('never runs more than the limit at once and passes results through', async () => {
+    const run = limiter(3)
+    let inFlight = 0
+    let max = 0
+    const results = await Promise.all(
+      [...Array(12).keys()].map((i) =>
+        run(async () => {
+          inFlight++
+          max = Math.max(max, inFlight)
+          await new Promise((r) => setTimeout(r, 2))
+          inFlight--
+          return i * 2
+        }),
+      ),
+    )
+    expect(max).toBe(3)
+    expect(results).toEqual([...Array(12).keys()].map((i) => i * 2))
+    await expect(run(() => Promise.reject(new Error('x')))).rejects.toThrow('x')
+    expect(await run(() => 'still works')).toBe('still works')
+  })
+})
+
 async function makeStore(
   backend,
-  { idb = new IDBFactory(), user = 'alice', clock } = {},
+  {
+    idb = new IDBFactory(),
+    user = 'alice',
+    clock,
+    perPacketMin,
+    packetRequests,
+  } = {},
 ) {
   const search = await createSearchClient({ forceLocal: true, indexedDB: idb })
   const t = clock || { now: 1_000_000 }
@@ -117,6 +189,8 @@ async function makeStore(
     scope: 'DEFAULT',
     user,
     now: () => t.now,
+    ...(perPacketMin !== undefined && { perPacketMin }),
+    ...(packetRequests !== undefined && { packetRequests }),
   })
   return { store, search, clock: t, idb }
 }
@@ -282,6 +356,106 @@ describe('DefinitionStore', () => {
     expect(backend.calls.every((c) => READ_METHODS.includes(c.method))).toBe(
       true,
     )
+  })
+})
+
+describe('big targets, fetched packet by packet', () => {
+  const strip = (t) => JSON.stringify({ cmd: t.cmd, tlm: t.tlm })
+
+  it('gives the same definitions as get_all_*, hidden packets included', async () => {
+    const whole = await makeStore(new MockBackend())
+    await whole.store.init()
+    const backend = new MockBackend()
+    const split = await makeStore(backend, { perPacketMin: 0 })
+    await split.store.init()
+    expect(methodCount(backend, 'get_all_tlm')).toBe(0)
+    expect(methodCount(backend, 'get_all_cmds')).toBe(0)
+    expect(methodCount(backend, 'get_tlm')).toBeGreaterThan(10)
+    for (const n of ['EXAMPLE', 'INST', 'INST2']) {
+      expect(split.store.state.status[n]).toBe('loaded')
+      expect(strip(split.store.getTarget(n))).toBe(
+        strip(whole.store.getTarget(n)),
+      )
+    }
+    expect(split.store.getPacket('tlm', 'INST2', 'HIDDEN')).toBeTruthy()
+  })
+
+  it('keeps per-packet requests under the limit across all targets', async () => {
+    const backend = new MockBackend()
+    let inFlight = 0
+    let max = 0
+    const exec = backend.exec.bind(backend)
+    backend.exec = async (m, p, kw) => {
+      if (m !== 'get_tlm' && m !== 'get_cmd') return exec(m, p, kw)
+      inFlight++
+      max = Math.max(max, inFlight)
+      await new Promise((r) => setTimeout(r, 2))
+      try {
+        return await exec(m, p, kw)
+      } finally {
+        inFlight--
+      }
+    }
+    const { store } = await makeStore(backend, {
+      perPacketMin: 0,
+      packetRequests: 3,
+    })
+    await store.init()
+    expect(max).toBe(3)
+    expect(store.state.status.INST).toBe('loaded')
+  })
+
+  it('names the packet and request when one packet fails, and keeps the other half', async () => {
+    const backend = new MockBackend()
+    const exec = backend.exec.bind(backend)
+    backend.exec = async (m, p, kw) => {
+      if (m === 'get_tlm' && p[0] === 'INST' && p[1] === 'HEALTH_STATUS')
+        throw new Error('Network Error')
+      return exec(m, p, kw)
+    }
+    const { store } = await makeStore(backend, { perPacketMin: 0 })
+    await store.init()
+    expect(store.state.status.INST).toBe('error')
+    const [problem] = store.state.problems.INST.list
+    expect(problem.request).toBe('get_tlm')
+    expect(problem.where).toBe('tlm INST HEALTH_STATUS')
+    expect(store.getTarget('INST').cmd.length).toBeGreaterThan(0)
+    expect(store.getTarget('INST').tlm).toHaveLength(0)
+  })
+
+  it('skips a packet removed after the names were listed', async () => {
+    const backend = new MockBackend()
+    const exec = backend.exec.bind(backend)
+    backend.exec = async (m, p, kw) => {
+      if (m === 'get_tlm' && p[1] === 'ADCS')
+        throw new Error("Packet 'INST ADCS' does not exist")
+      return exec(m, p, kw)
+    }
+    const { store } = await makeStore(backend, { perPacketMin: 0 })
+    await store.init()
+    expect(store.state.status.INST).toBe('loaded')
+    expect(store.getPacket('tlm', 'INST', 'ADCS')).toBeNull()
+    expect(store.getPacket('tlm', 'INST', 'HEALTH_STATUS')).toBeTruthy()
+  })
+
+  it('falls back to get_all_* when COSMOS returns no names', async () => {
+    // get_all_*_names returns [] instead of raising for some server errors
+    const backend = new MockBackend()
+    const exec = backend.exec.bind(backend)
+    backend.exec = async (m, p, kw) =>
+      /^get_all_\w+_names$/.test(m) ? [] : exec(m, p, kw)
+    const { store } = await makeStore(backend, { perPacketMin: 0 })
+    await store.init()
+    expect(methodCount(backend, 'get_all_tlm')).toBe(3)
+    expect(store.state.status.INST).toBe('loaded')
+  })
+
+  it('still hides a target the user is not authorized for', async () => {
+    const backend = new MockBackend({ denied: ['INST2'] })
+    const { store } = await makeStore(backend, { perPacketMin: 0 })
+    await store.init()
+    expect(store.state.status.INST2).toBe('denied')
+    expect(store.getTarget('INST2')).toBeUndefined()
   })
 })
 

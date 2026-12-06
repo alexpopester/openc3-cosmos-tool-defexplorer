@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { sessionId, cacheSession } from '@/services/session.js'
 import { DefinitionStore } from '@/services/loader.js'
-import { DefinitionApi } from '@/services/api.js'
+import { DefinitionApi, openc3Auth, currentUser } from '@/services/api.js'
 import { createSearchClient } from '@/services/searchClient.js'
 import { MockBackend } from '../../dev/shims/js-common-services.js'
 
@@ -71,5 +71,25 @@ describe('DefinitionStore and logins', () => {
     expect(await open('ses_one')).toBe('loaded')
     expect(await open('ses_one')).toBe('cached')
     expect(await open('ses_two')).toBe('loaded')
+  })
+})
+
+describe('openc3Auth / currentUser', () => {
+  afterEach(() => {
+    delete globalThis.OpenC3Auth
+    delete globalThis.window
+  })
+
+  it('finds COSMOS auth by its global name (auth.js uses `let`, not window)', () => {
+    globalThis.OpenC3Auth = { user: () => ({ preferred_username: 'alice' }) }
+    expect(openc3Auth()).toBe(globalThis.OpenC3Auth)
+    expect(currentUser()).toBe('alice')
+  })
+
+  it('falls back to window, then to anonymous', () => {
+    globalThis.window = { OpenC3Auth: { user: () => ({ name: 'Anonymous' }) } }
+    expect(currentUser()).toBe('Anonymous')
+    delete globalThis.window
+    expect(currentUser()).toBe('anonymous')
   })
 })

@@ -67,6 +67,8 @@ export function fmtValue(v) {
   if (typeof v === 'object' && v.binary) return v.binary
   if (Array.isArray(v)) return '[' + v.map(fmtValue).join(', ') + ']'
   if (typeof v === 'number') return fmtNum(v)
+  // An encoding defs.js doesn't know yet: show it rather than "[object Object]"
+  if (typeof v === 'object') return JSON.stringify(v)
   return String(v)
 }
 
@@ -77,6 +79,13 @@ export function fmtTypeSize(item) {
       return `DERIVED → ${c.convertedType}${c.convertedBitSize ? ' ' + c.convertedBitSize : ''}`
     return 'DERIVED'
   }
+  const v = item.variableBitSize
+  if (v) {
+    // Sized at run time by another item, so 0 here doesn't mean "fills the packet"
+    return item.arraySize !== undefined
+      ? `${item.dataType} ${item.bitSize}[${v.lengthItem}]`
+      : `${item.dataType} (${v.lengthItem})`
+  }
   let s = `${item.dataType} ${item.bitSize}`
   if (item.arraySize !== undefined) {
     const n =
@@ -85,6 +94,15 @@ export function fmtTypeSize(item) {
         : null
     s += item.arraySize <= 0 ? '[ ] (fills packet)' : `[${n ?? '?'}]`
   }
+  return s
+}
+
+/** "LEN × 8 bits", "+ 16 bits" when the length value has an offset. */
+export function fmtVariableSize(v) {
+  if (!v) return ''
+  const unit = v.bitsPerCount === 1 ? 'bit' : 'bits'
+  let s = `${v.lengthItem} × ${v.bitsPerCount} ${unit}`
+  if (v.offsetBits) s += ` + ${v.offsetBits} bits`
   return s
 }
 

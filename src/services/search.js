@@ -53,6 +53,7 @@ export const INDEX_OPTIONS = {
     'desc',
     'flags',
     'hiddenPacket',
+    'seq',
   ],
   tokenize,
   processTerm,
@@ -78,7 +79,10 @@ export function itemFlags(item, packet) {
   return flags
 }
 
-/** Search documents for one normalized target. */
+/**
+ * Search documents for one normalized target, in tree order: commands then
+ * telemetry, each packet followed by its items. `seq` records that position.
+ */
 export function buildDocs(target) {
   const docs = []
   const seen = new Set()
@@ -88,7 +92,7 @@ export function buildDocs(target) {
     if (seen.has(id)) return
     seen.add(id)
     try {
-      docs.push({ id, ...make() })
+      docs.push({ id, ...make(), seq: docs.length })
     } catch (e) {
       throw new Error(`${e.message} [at ${id}]`)
     }
@@ -329,11 +333,10 @@ export class SearchEngine {
 
     const total = found()
     if (!q) {
-      buckets[0].sort((a, b) => {
-        const ka = a.target + ' ' + a.packet + ' ' + a.name
-        const kb = b.target + ' ' + b.packet + ' ' + b.name
-        return ka < kb ? -1 : ka > kb ? 1 : 0
-      })
+      // Browsing by filter only: list matches in the same order as the tree
+      buckets[0].sort((a, b) =>
+        a.target < b.target ? -1 : a.target > b.target ? 1 : a.seq - b.seq,
+      )
     }
     // Fill from the best tier down, sorting only the tiers that make the cut
     for (const tier of [3, 2, 1, 0]) {

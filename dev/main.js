@@ -26,6 +26,21 @@ const cosmosDark = {
   },
 }
 
+// Like COSMOS Core's /js/auth.js (there it's a global `let`, here on window):
+// logout() clears the token, then COSMOS reloads into its login page.
+window.OpenC3Auth = window.OpenC3Auth || {
+  clearTokens() {
+    delete localStorage.openc3Token
+  },
+  logout() {
+    this.clearTokens()
+    location.reload()
+  },
+  user() {
+    return { name: 'Anonymous' }
+  },
+}
+
 const vuetify = createVuetify({
   components,
   directives,

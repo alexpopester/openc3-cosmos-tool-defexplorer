@@ -9,6 +9,8 @@ const READ_METHODS = [
   'get_all_cmds',
   'get_tlm',
   'get_cmd',
+  'get_all_tlm_names',
+  'get_all_cmd_names',
 ]
 
 async function open(page, path = '', query = '') {
@@ -457,12 +459,14 @@ test('logging out clears the cached definitions', async ({ page, context }) => {
     page.evaluate(
       () =>
         window.__defexplorerMock.calls.filter((c) =>
-          c.method.startsWith('get_all_'),
+          /^get_all_(tlm|cmds)$/.test(c.method),
         ).length,
     )
-  // A second page outside the tool, like another COSMOS tab
+  // A second page outside the tool, like another COSMOS tab. Routed for both
+  // pages: otherwise the preview server answers /blank with the tool itself,
+  // which would load (and cache) everything again after the logout below.
   const other = await context.newPage()
-  await other.route('**/blank', (r) =>
+  await context.route('**/blank', (r) =>
     r.fulfill({ contentType: 'text/html', body: 'other tab' }),
   )
   await other.goto('blank')
@@ -486,10 +490,14 @@ test('logging out clears the cached definitions', async ({ page, context }) => {
   await loaded(page)
   expect(await fetched()).toBe(6)
 
-  // logout in this tab: COSMOS drops the token and reloads
+  // logout in this tab: COSMOS calls OpenC3Auth.clearTokens(), then reloads into
+  // its login page (blank stands in for it; the harness has no login)
   expect(await cached(other)).toBeGreaterThan(0)
-  await page.evaluate(() => delete localStorage.openc3Token)
-  await page.goto('blank').catch(() => {})
+  await page.evaluate(() => {
+    window.OpenC3Auth.clearTokens()
+    location.href = 'blank'
+  })
+  await page.waitForURL('**/blank')
   await page.close()
   await expect.poll(() => cached(other)).toBe(0)
 })
