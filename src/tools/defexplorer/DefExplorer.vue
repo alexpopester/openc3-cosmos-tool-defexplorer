@@ -302,7 +302,12 @@ import ResultsList from '../../components/ResultsList.vue'
 import PacketView from '../../components/PacketView.vue'
 import LoadProblems from '../../components/LoadProblems.vue'
 import DetailPane from '../../components/DetailPane.vue'
-import { DefinitionApi, currentScope, currentUser } from '../../services/api.js'
+import {
+  DefinitionApi,
+  currentScope,
+  currentUser,
+  openc3Auth,
+} from '../../services/api.js'
 import { DefinitionStore } from '../../services/loader.js'
 import { createSearchClient } from '../../services/searchClient.js'
 import { itemId } from '../../services/defs.js'
@@ -527,6 +532,22 @@ export default {
     window.addEventListener('keydown', this.onKey)
     // Logging out removes the token, here (then reloads) or in another tab
     this.loggedIn = !!localStorage.openc3Token
+    // Logged out (or session expired) in this tab: COSMOS calls
+    // OpenC3Auth.clearTokens() and then reloads or goes to login. Wipe the cache
+    // there, while the page is still alive; a delete started at pagehide can be
+    // dropped with the page (seen in Chromium 158). pagehide stays as a fallback.
+    const auth = openc3Auth()
+    if (auth && typeof auth.clearTokens === 'function') {
+      const original = auth.clearTokens
+      const wrapped = function (...args) {
+        deleteCacheDatabase()
+        return original.apply(this, args)
+      }
+      auth.clearTokens = wrapped
+      this.unwrapAuth = () => {
+        if (auth.clearTokens === wrapped) auth.clearTokens = original
+      }
+    }
     this.onPageHide = () => {
       if (this.loggedIn && !localStorage.openc3Token) deleteCacheDatabase()
     }
@@ -553,6 +574,7 @@ export default {
     this.frameObserver.disconnect()
     window.removeEventListener('keydown', this.onKey)
     window.removeEventListener('pagehide', this.onPageHide)
+    if (this.unwrapAuth) this.unwrapAuth()
     window.removeEventListener('storage', this.onStorage)
     window.removeEventListener('focus', this.onFocus)
     document.removeEventListener('visibilitychange', this.onVisible)

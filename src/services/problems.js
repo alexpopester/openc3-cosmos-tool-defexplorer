@@ -65,7 +65,8 @@ export function describeProblem({ step, error, ms, where }) {
   return {
     step,
     stepLabel: STEPS[step] || step,
-    request: REQUESTS[step] || '',
+    // Big targets are downloaded packet by packet (get_tlm / get_cmd)
+    request: (error && error.request) || REQUESTS[step] || '',
     ms: Math.round(ms || 0),
     where: where || (error && error.where) || placeIn(full),
     reason: explain(step, message, ms),

@@ -11,12 +11,21 @@ import { fmtNum } from './format.js'
 
 const NUMERIC = new Set(['INT', 'UINT', 'FLOAT'])
 
+/**
+ * A double-quoted Ruby / Python string literal. Both read \\ and \" the same
+ * way; an unescaped backslash would be dropped (Ruby "P</5|\>" is "P</5|>",
+ * checked in Script Runner on COSMOS 7.4.1).
+ */
+export function scriptString(s) {
+  return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
+}
+
 export function itemPathSnippet(item) {
   return itemPath(item)
 }
 
 export function tlmSnippet(item) {
-  return `tlm("${itemPath(item)}")`
+  return `tlm(${scriptString(itemPath(item))})`
 }
 
 export function waitCheckSnippet(item, timeout = 10) {
@@ -25,7 +34,7 @@ export function waitCheckSnippet(item, timeout = 10) {
   if (states.length) comparison = `== ${quote(states[0].name)}`
   else if (isStringType(item)) comparison = `== ''`
   else comparison = '> 0'
-  return `wait_check("${itemPath(item)} ${comparison}", ${timeout})`
+  return `wait_check(${scriptString(`${itemPath(item)} ${comparison}`)}, ${timeout})`
 }
 
 function isStringType(item) {
@@ -124,7 +133,7 @@ export function cmdSnippet(packet, opts = {}) {
   const params = snippetParams(packet, opts.ignoredParameters)
   const body = params.map((p) => `${p.name} ${paramValueLiteral(p)}`).join(', ')
   const s = body ? `${packetPath(packet)} with ${body}` : packetPath(packet)
-  return `${fn}("${s.replace(/"/g, '\\"')}")`
+  return `${fn}(${scriptString(s)})`
 }
 
 /** True when sending with defaults could trigger a hazardous prompt. */

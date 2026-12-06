@@ -19,6 +19,8 @@ const READ = new Set([
   'get_all_cmds',
   'get_tlm',
   'get_cmd',
+  'get_all_tlm_names',
+  'get_all_cmd_names',
 ])
 
 function params() {
@@ -91,7 +93,7 @@ export class MockBackend {
       ),
     )
   }
-  async exec(method, p = []) {
+  async exec(method, p = [], kw = {}) {
     this.calls.push({ method, params: p })
     if (this.latency) await new Promise((r) => setTimeout(r, this.latency))
     if (!READ.has(method)) throw new Error(`Mock: unexpected method ${method}`)
@@ -101,15 +103,25 @@ export class MockBackend {
       e.name = 'OpenC3::AuthError'
       throw e
     }
-    if (method === 'get_all_tlm' && this.noReply.has(name)) {
+    if (
+      (method === 'get_all_tlm' || method === 'get_tlm') &&
+      this.noReply.has(name)
+    ) {
       // What the real OpenC3Api throws on a timeout or lost connection
       const e = new Error('Request error, no response received')
       e.name = 'Request error'
       throw e
     }
     const t = name ? this.targets[name] : null
+    // COSMOS's get_all_*_names rescue "does not exist" and return []
+    if (name && !t && /^get_all_\w+_names$/.test(method)) return []
     if (name && !t) throw new Error(`Target '${name}' does not exist`)
     switch (method) {
+      case 'get_all_tlm_names':
+      case 'get_all_cmd_names':
+        return (method === 'get_all_tlm_names' ? t.tlm : t.cmd)
+          .filter((pk) => kw.hidden || !pk.hidden)
+          .map((pk) => pk.packet_name)
       case 'get_target_names':
         return Object.keys(this.targets).sort()
       case 'get_target':

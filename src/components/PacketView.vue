@@ -85,6 +85,7 @@
     </div>
     <v-data-table-virtual
       ref="table"
+      v-model:sort-by="sortBy"
       class="pv-table"
       :headers="headers"
       :items="rows"
@@ -152,11 +153,11 @@ import {
   firstLine,
 } from '../services/format.js'
 
-function sortKey(it) {
-  if (it.derived) return 1e15
-  if (it.bitOffset < 0) return 1e14 + it.bitOffset
-  return it.bitOffset
-}
+// Items arrive in COSMOS's own order (Packet#as_json: by bit offset, items
+// placed from the end after the rest, derived items last), the same order as
+// the tree and Packet Viewer. `order` keeps that position so the Offset column
+// sorts by layout instead of comparing "-32", "—" and "144" as values.
+const byLayout = (a, b) => a.order - b.order
 
 export default {
   components: { CopyButton, CmdCopy },
@@ -167,6 +168,9 @@ export default {
     deepLink: { type: String, default: '' },
   },
   emits: ['select-item', 'select-related', 'copied'],
+  data() {
+    return { sortBy: [] }
+  },
   computed: {
     path() {
       return packetPath(this.packet)
@@ -180,7 +184,13 @@ export default {
     headers() {
       const h = [
         { title: 'Name', key: 'name', width: '190px' },
-        { title: 'Offset', key: 'offset', align: 'end', width: '64px' },
+        {
+          title: 'Offset',
+          key: 'offset',
+          align: 'end',
+          width: '64px',
+          sortRaw: byLayout,
+        },
         { title: 'Type', key: 'type', width: '120px' },
         { title: 'Units', key: 'units', width: '60px' },
       ]
@@ -193,23 +203,30 @@ export default {
       return h
     },
     rows() {
-      return [...this.packet.items]
-        .sort((a, b) => sortKey(a) - sortKey(b))
-        .map((it) => ({
-          ...it,
-          offset: fmtOffset(it),
-          type: fmtTypeSize(it),
-          units: it.units || '',
-          desc: firstLine(it.description),
-          defaultText: this.defaultText(it),
-        }))
+      return this.packet.items.map((it, order) => ({
+        ...it,
+        order,
+        offset: fmtOffset(it),
+        type: fmtTypeSize(it),
+        units: it.units || '',
+        desc: firstLine(it.description),
+        defaultText: this.defaultText(it),
+      }))
     },
   },
   watch: {
     selectedItem() {
       this.scrollToSelected()
     },
-    packet() {
+    packet(now, before) {
+      // A column sort from the last packet would hide that this one is in tree order
+      if (
+        !before ||
+        now.kind !== before.kind ||
+        now.target !== before.target ||
+        now.name !== before.name
+      )
+        this.sortBy = []
       this.scrollToSelected()
     },
   },
